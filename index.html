@@ -628,7 +628,7 @@ function saveSession() {
   var list = loadSessions();
   list.push({ date: new Date().toISOString(), exercise: curEx().name, side: sideName(),
     reps: reps, goal: targetReps(), cleanReps: cleanReps, form: Math.round(cleanReps / reps * 100) + "%", ms: totalMs() });
-  if (storeSessions(list)) { say("Session saved: " + reps + " reps.", "ok"); resetCounter(); renderHistory(); }
+  if (storeSessions(list)) { window.dispatchEvent(new Event("physiotrack:saved")); say("Session saved: " + reps + " reps.", "ok"); resetCounter(); renderHistory(); }
   else say("Could not save. Your browser may be blocking storage (private mode?).", "error");
 }
 function clearHistory() {
@@ -1170,5 +1170,6 @@ fillExercises();
 renderHistory();
 loadModel();
 </script>
+<script type="module" src="auth.js"></script>
 </body>
 </html>
