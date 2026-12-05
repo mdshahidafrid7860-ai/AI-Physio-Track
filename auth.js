@@ -9,15 +9,30 @@ import {
   doc, getDoc, setDoc, getDocs, collection, query, where, orderBy, limit
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 
+// ===== PASTE YOUR FIREBASE VALUES HERE (keep the quote marks) =====
 var firebaseConfig = {
   apiKey: "PASTE_API_KEY",
   authDomain: "PASTE_AUTH_DOMAIN",
   projectId: "PASTE_PROJECT_ID",
   appId: "PASTE_APP_ID"
 };
+// ===================================================================
 
-if (firebaseConfig.apiKey.indexOf("AIza") === 0 && firebaseConfig.projectId.indexOf("PASTE") !== 0) start();
-else console.info("Cloud sign-in is off: add your Firebase details to auth.js.");
+var configured = firebaseConfig.apiKey.indexOf("AIza") === 0 &&
+  firebaseConfig.projectId.indexOf("PASTE") !== 0 &&
+  firebaseConfig.authDomain.indexOf("PASTE") !== 0 &&
+  firebaseConfig.appId.indexOf("PASTE") !== 0;
+
+if (configured) start();
+else showSetupBanner();
+
+function showSetupBanner() {
+  var b = document.createElement("div");
+  b.textContent = "Sign-in is not set up yet. Open auth.js in GitHub and replace the four PASTE_ values with your Firebase details.";
+  b.style.cssText = "position:fixed;left:0;right:0;top:0;z-index:2000;background:#f87171;color:#0a1628;padding:12px;font:600 14px system-ui,sans-serif;text-align:center";
+  document.body.appendChild(b);
+  console.info("Cloud sign-in is off: add your Firebase details to auth.js.");
+}
 
 function h(tag, props, kids) {
   var el = document.createElement(tag);
@@ -100,6 +115,8 @@ function start() {
     if (c === "auth/too-many-requests") return "Too many attempts. Wait a few minutes and try again.";
     if (c === "auth/network-request-failed") return "No internet connection.";
     if (c === "auth/unauthorized-domain") return "This website address is not authorised. In Firebase, add it under Authentication > Settings > Authorized domains.";
+    if (c === "auth/operation-not-allowed") return "This sign-in method is switched off. In Firebase, enable it under Authentication > Sign-in method.";
+    if (c === "auth/api-key-not-valid" || c === "auth/invalid-api-key") return "The Firebase apiKey in auth.js is not correct. Copy it again from Project settings.";
     if (c === "auth/popup-blocked") return "Your browser blocked the Google window. Allow pop-ups and try again.";
     if (c === "auth/popup-closed-by-user" || c === "auth/cancelled-popup-request") return "";
     return (e && e.message) || "Something went wrong. Try again.";
