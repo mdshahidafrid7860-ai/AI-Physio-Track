@@ -9,14 +9,14 @@ import {
   doc, getDoc, setDoc, getDocs, collection, query, where, orderBy, limit
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 
-// ===== PASTE YOUR FIREBASE VALUES HERE (keep the quote marks) =====
+// ===== YOUR FIREBASE VALUES =====
 var firebaseConfig = {
-  apiKey: "AIzaSyD7032UTRgaWneXeKUAZNDSG400kvGzaeo",
+  apiKey: "AIzaSyD7032UTRgaWn0X0KUAZNDSG4OOkvGzaeo",
   authDomain: "ai-physio-track.firebaseapp.com",
-  projectId: ""ai-physio-track",
-  appId: "1:501094417684: web: d627d4136938eed69dee01",
+  projectId: "ai-physio-track",
+  appId: "1:501094417684:web:d627d4136938eed69dee01"
 };
-// ===================================================================
+// ================================
 
 var configured = firebaseConfig.apiKey.indexOf("AIza") === 0 &&
   firebaseConfig.projectId.indexOf("PASTE") !== 0 &&
