@@ -11,10 +11,10 @@ import {
 
 // ===== PASTE YOUR FIREBASE VALUES HERE (keep the quote marks) =====
 var firebaseConfig = {
-  apiKey: "PASTE_API_KEY",
-  authDomain: "PASTE_AUTH_DOMAIN",
-  projectId: "PASTE_PROJECT_ID",
-  appId: "PASTE_APP_ID"
+  apiKey: "AIzaSyD7032UTRgaWneXeKUAZNDSG400kvGzaeo",
+  authDomain: "ai-physio-track.firebaseapp.com",
+  projectId: ""ai-physio-track",
+  appId: "1:501094417684: web: d627d4136938eed69dee01",
 };
 // ===================================================================
 
