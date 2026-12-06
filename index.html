@@ -71,6 +71,9 @@ summary{cursor:pointer;font-weight:600}
 .demo p{margin:8px 0;color:var(--muted);font-size:.9rem}
 .demo a{color:var(--teal)}
 .hide{display:none}
+.angbadge{position:absolute;top:10px;right:12px;z-index:2;text-align:right;background:rgba(10,22,40,.65);border-radius:10px;padding:6px 12px}
+.angbadge b{display:block;font-size:2.2rem;line-height:1;color:#fff}
+.angbadge small{color:var(--muted);font-size:.75rem}
 </style>
 </head>
 <body>
@@ -99,6 +102,7 @@ summary{cursor:pointer;font-weight:600}
     <video id="video" autoplay playsinline muted></video>
     <canvas id="overlay"></canvas>
     <div class="tag">You</div>
+    <div class="angbadge"><b id="angVal">--</b><small id="angGoal"></small></div>
     <div id="ph" class="ph">Camera is off.<br>Tap Start Camera.</div>
   </div>
 
@@ -120,6 +124,7 @@ summary{cursor:pointer;font-weight:600}
     <div class="bar" id="bar"><div id="barFill"></div></div>
     <div class="small" id="progressText">0% of your goal</div>
     <div class="small" id="partialText"></div>
+    <div class="section"><h2>Rep measurements</h2><div class="small" id="repSummary">Rep measurements appear here as you exercise.</div><ul class="hist" id="repList"></ul></div>
     <div class="stats">
       <div><b id="timer">00:00</b><small>Duration</small></div>
       <div><b id="form">-</b><small>Form score</small></div>
@@ -313,6 +318,8 @@ var shownKey = "ok", candidateKey = "ok", candidateCount = 0;
 var elapsedBefore = 0, runStart = 0;
 var lastGoodAngle = null, holdFrames = 0;
 var autoSideVal = 1, autoPending = 0;
+var repLog = [], extreme = null;
+var angVal = $("angVal"), angGoal = $("angGoal");
 
 function curEx() { return LIST[parseInt(exerciseSel.value, 10)]; }
 function sideNum() { return sideSel.value === "auto" ? autoSideVal : parseInt(sideSel.value, 10); }
@@ -625,7 +632,7 @@ function renderHistory() {
   }
   list.slice(-HISTORY_SHOWN).reverse().forEach(function (s) {
     var li = document.createElement("li"), a = document.createElement("div"), w = document.createElement("div");
-    a.textContent = s.exercise + " (" + s.side + "): " + s.reps + " of " + s.goal + " reps, form " + s.form + ", " + formatTime(s.ms);
+    a.textContent = s.exercise + " (" + s.side + "): " + s.reps + " of " + s.goal + " reps, form " + s.form + ", " + formatTime(s.ms) + (s.avgAngle ? ", avg " + s.avgAngle + "\u00B0" : "");
     w.className = "when";
     var d = new Date(s.date);
     w.textContent = d.toLocaleDateString() + " " + d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
@@ -636,7 +643,7 @@ function saveSession() {
   if (reps === 0) { say("Nothing to save yet. Complete at least one rep.", "error"); return; }
   var list = loadSessions();
   list.push({ date: new Date().toISOString(), exercise: curEx().name, side: sideName(),
-    reps: reps, goal: targetReps(), cleanReps: cleanReps, form: Math.round(cleanReps / reps * 100) + "%", ms: totalMs() });
+    reps: reps, goal: targetReps(), cleanReps: cleanReps, form: Math.round(cleanReps / reps * 100) + "%", ms: totalMs(), avgAngle: avgAngle(), repAngles: repLog.map(function (r) { return r.angle; }) });
   if (storeSessions(list)) { window.dispatchEvent(new Event("physiotrack:saved")); say("Session saved: " + reps + " reps.", "ok"); resetCounter(); renderHistory(); }
   else say("Could not save. Your browser may be blocking storage (private mode?).", "error");
 }
@@ -695,6 +702,28 @@ function clearCalibration() {
   say("Standard ranges restored for this exercise.", "ok");
 }
 
+// ---------- Rep measurements ----------
+function avgAngle() {
+  if (!repLog.length) return null;
+  var t = 0;
+  repLog.forEach(function (r) { t += r.angle; });
+  return Math.round(t / repLog.length);
+}
+
+function renderReps() {
+  var list = $("repList"), sum = $("repSummary");
+  list.innerHTML = "";
+  if (!repLog.length) { sum.textContent = "Rep measurements appear here as you exercise."; return; }
+  var rg = getRange(curEx()), lower = rg.start > rg.end, best = repLog[0].angle;
+  repLog.forEach(function (r) { best = lower ? Math.min(best, r.angle) : Math.max(best, r.angle); });
+  sum.textContent = "Average " + avgAngle() + "\u00B0, best " + best + "\u00B0, last " + repLog[repLog.length - 1].angle + "\u00B0. Angles are estimated from the camera (about 5 to 10 degrees of error).";
+  repLog.slice(-10).reverse().forEach(function (r) {
+    var li = document.createElement("li");
+    li.textContent = "Rep " + r.n + ": " + r.angle + "\u00B0 (" + r.reach + "% of range)" + (r.clean ? "" : " - check form");
+    list.appendChild(li);
+  });
+}
+
 // ---------- Repetition counter ----------
 function progressOf(angle) {
   var rg = getRange(curEx()), d = rg.end - rg.start;
@@ -703,6 +732,7 @@ function progressOf(angle) {
 
 function resetCounter() {
   reps = 0; cleanReps = 0; partials = 0; lastReach = 0; state = "setup"; setupCount = 0; lastRepTime = 0; lostFrames = 0;
+  repLog = []; extreme = null; renderReps(); angVal.textContent = "--"; angGoal.textContent = "";
   peak = 0; holdSince = 0;
   moving = false; badThisRep = false; goalShown = false; planeBad = false;
   angleFilter.reset(); speedSamples = []; swaySamples = []; lastGoodAngle = null; holdFrames = 0;
@@ -715,13 +745,19 @@ function resetCounter() {
 
 function updateCounter(angle) {
   if (angle === null) {
-    lostFrames++; moving = false; angleNow.textContent = "-"; progNow.textContent = "-"; holdSince = 0;
+    lostFrames++; moving = false; angleNow.textContent = "-"; progNow.textContent = "-"; holdSince = 0; angVal.textContent = "--"; angVal.style.color = "";
     if (lostFrames > LOST_FRAMES) { state = "setup"; setupCount = 0; phaseEl.textContent = "Setting up your position"; }
     return;
   }
   lostFrames = 0;
   angleNow.textContent = Math.round(angle) + "\u00B0";
   var p = progressOf(angle), now = Date.now();
+  var rgNow = getRange(curEx()), lowerEnd = rgNow.start > rgNow.end;
+  angVal.textContent = Math.round(angle) + "\u00B0";
+  angVal.style.color = p >= END_ZONE ? "#2dd4bf" : "#ffffff";
+  angGoal.textContent = "target " + Math.round(rgNow.end) + "\u00B0";
+  if (p <= START_ZONE && state !== "atEnd") extreme = null;
+  else if (p > START_ZONE) extreme = (extreme === null) ? angle : (lowerEnd ? Math.min(extreme, angle) : Math.max(extreme, angle));
   progNow.textContent = Math.round(p * 100) + "%";
   var atStart = p <= START_ZONE, inEnd = p >= END_ZONE;
   moving = !atStart;
@@ -748,6 +784,8 @@ function updateCounter(angle) {
       if (now - lastRepTime >= MIN_REP_MS) {
         reps++;
         if (!badThisRep) cleanReps++;
+        repLog.push({ n: reps, angle: Math.round(extreme !== null ? extreme : angle), reach: Math.min(150, Math.round(peak * 100)), clean: !badThisRep });
+        extreme = null; renderReps();
         lastRepTime = now;
         lastReach = Math.round(Math.min(peak, 1.5) * 100);
         try { if (navigator.vibrate) navigator.vibrate(40); } catch (e) {}
@@ -1027,6 +1065,7 @@ function resetUI() {
   startBtn.disabled = false; stopBtn.disabled = true; switchBtn.disabled = true;
   bodyStatus.textContent = "No"; bodyStatus.className = "";
   angleNow.textContent = "-"; phaseEl.textContent = "Start the camera";
+  angVal.textContent = "--"; angGoal.textContent = "";
 }
 
 async function startCamera() {
@@ -1049,7 +1088,7 @@ async function startCamera() {
     startBtn.disabled = true; stopBtn.disabled = false; switchBtn.disabled = false;
     say(poseLandmarker ? "Camera on. Follow the setup message below the video." : "Camera on. AI model still loading...", "ok");
     state = "setup"; setupCount = 0; moving = false; badThisRep = false; lostFrames = 0; planeBad = false;
-    peak = 0; holdSince = 0; lastGoodAngle = null; holdFrames = 0; wfilters = {};
+    peak = 0; holdSince = 0; lastGoodAngle = null; holdFrames = 0; wfilters = {}; extreme = null;
     angleFilter.reset(); clearPosture();
     running = true; runStart = Date.now();
     phaseEl.textContent = "Setting up your position";
@@ -1064,7 +1103,7 @@ function switchCamera() { facing = facing === "user" ? "environment" : "user"; s
 // You can list videos here: "Exercise name": "YouTube link or video file name"
 var VIDEOS = {
   // "Squat": "https://www.youtube.com/watch?v=XXXXXXXXXXX",
-  // "Wall squat": "wall-squat.mp4"
+  // "Wall squat": "videos/wall-squat.mp4"
 };
 var VIDEO_PREFIX = "physiotrack:video:";
 var demoEl = $("demo"), demoBtn = $("demoBtn"), demoOpen = false;
