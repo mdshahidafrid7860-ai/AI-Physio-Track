@@ -114,6 +114,7 @@ summary{cursor:pointer;font-weight:600}
     <button id="switchBtn" disabled>Switch Camera</button>
     <button id="stopBtn" class="stop" disabled>Stop Camera</button>
     <button id="styleBtn" class="full">View style: Wireframe</button>
+    <button id="methodBtn" class="full">Angle method: Screen (2D)</button>
     <button id="calBtn" class="main full">Calibrate to my movement</button>
     <button id="calClearBtn" class="full">Use standard ranges</button>
   </div>
@@ -164,7 +165,9 @@ summary{cursor:pointer;font-weight:600}
       <div class="row"><span>AI model</span><span id="modelStatus" class="bad">Loading...</span></div>
       <div class="row"><span>Body detected</span><span id="bodyStatus">No</span></div>
       <div class="row"><span>Start to end (this exercise)</span><span id="rangeNow">-</span></div>
-      <div class="row"><span>Measured value</span><span id="angleNow">-</span></div>
+      <div class="row"><span>Measured value (used)</span><span id="angleNow">-</span></div>
+      <div class="row"><span>Screen angle (2D)</span><span id="a2Now">-</span></div>
+      <div class="row"><span>Body angle (3D)</span><span id="a3Now">-</span></div>
       <div class="row"><span>Progress through range</span><span id="progNow">-</span></div>
       <div class="row"><span>Direction (forward / side)</span><span id="planeNow">-</span></div>
       <div class="row"><span>Body turn (0 front, 90 side)</span><span id="yawNow">-</span></div>
@@ -294,6 +297,7 @@ var PLANE_TEXT = {
 var BONES = [[11,12],[11,13],[13,15],[12,14],[14,16],[11,23],[12,24],[23,24],[23,25],[25,27],[24,26],[26,28],[27,29],[29,31],[27,31],[28,30],[30,32],[28,32]];
 var KEY = [11,12,13,14,15,16,23,24,25,26,27,28];
 var SMOOTH_IDX = [0,11,12,13,14,15,16,23,24,25,26,27,28,31,32];
+var SMOOTH_IDX_IMG = [0,7,8,11,12,13,14,15,16,17,18,19,20,23,24,25,26,27,28,29,30,31,32];
 
 function $(id) { return document.getElementById(id); }
 var cam = $("cam"), video = $("video"), canvas = $("overlay"), ctx = canvas.getContext("2d");
@@ -306,6 +310,7 @@ var dashName = $("dashName"), goalText = $("goalText"), bar = $("bar"), barFill 
 var progressText = $("progressText"), partialText = $("partialText"), histEl = $("hist");
 var modelStatus = $("modelStatus"), bodyStatus = $("bodyStatus"), angleNow = $("angleNow");
 var rangeNow = $("rangeNow"), planeNow = $("planeNow"), progNow = $("progNow");
+var a2Now = $("a2Now"), a3Now = $("a3Now");
 var yawNow = $("yawNow"), leanNow = $("leanNow"), speedNow = $("speedNow"), phaseEl = $("phase");
 var feedbackEl = $("feedback"), feedbackText = $("feedbackText");
 
@@ -320,6 +325,10 @@ var lastGoodAngle = null, holdFrames = 0;
 var autoSideVal = 1, autoPending = 0;
 var repLog = [], extreme = null;
 var angVal = $("angVal"), angGoal = $("angGoal");
+
+// Angle method: "2d" = angle you see on the screen, "3d" = angle in the body model
+var angleMethod = "2d";
+try { if (localStorage.getItem("physiotrack:method") === "3d") angleMethod = "3d"; } catch (e) {}
 
 function curEx() { return LIST[parseInt(exerciseSel.value, 10)]; }
 function sideNum() { return sideSel.value === "auto" ? autoSideVal : parseInt(sideSel.value, 10); }
@@ -340,7 +349,7 @@ OneEuro.prototype.filter = function (v, t) {
 };
 var angleFilter = new OneEuro(4, 0.05, 1.0);   // light, because each landmark is already smoothed
 
-// Smooth every body point (x, y, z in metres) before any angle is measured
+// Smooth every body point (3D, in metres) before any 3D angle is measured
 var wfilters = {};
 function smoothWorld(world) {
   var out = world.slice(), t = performance.now();
@@ -349,6 +358,19 @@ function smoothWorld(world) {
     if (!p) return;
     var f = wfilters[i] || (wfilters[i] = [new OneEuro(1.5, 10, 1), new OneEuro(1.5, 10, 1), new OneEuro(1.5, 10, 1)]);
     out[i] = { x: f[0].filter(p.x, t), y: f[1].filter(p.y, t), z: f[2].filter(p.z, t), visibility: p.visibility };
+  });
+  return out;
+}
+
+// Smooth the on-screen points too (used for drawing and for the 2D angle)
+var imgFilters = {};
+function smoothImg(lms) {
+  var out = lms.slice(), t = performance.now();
+  SMOOTH_IDX_IMG.forEach(function (i) {
+    var p = lms[i];
+    if (!p) return;
+    var f = imgFilters[i] || (imgFilters[i] = [new OneEuro(1.5, 10, 1), new OneEuro(1.5, 10, 1)]);
+    out[i] = { x: f[0].filter(p.x, t), y: f[1].filter(p.y, t), z: p.z, visibility: p.visibility };
   });
   return out;
 }
@@ -387,7 +409,7 @@ async function loadModel() {
   }
 }
 
-// ---------- 3D maths (world landmarks, in metres) ----------
+// ---------- Maths ----------
 function seen(p) { return p && (p.visibility === undefined || p.visibility >= MIN_VISIBLE); }
 
 function angle3D(a, b, c) {
@@ -395,6 +417,16 @@ function angle3D(a, b, c) {
   var m1 = Math.hypot(v1[0], v1[1], v1[2]), m2 = Math.hypot(v2[0], v2[1], v2[2]);
   if (m1 === 0 || m2 === 0) return null;
   var cos = (v1[0] * v2[0] + v1[1] * v2[1] + v1[2] * v2[2]) / (m1 * m2);
+  return Math.acos(Math.max(-1, Math.min(1, cos))) * 180 / Math.PI;
+}
+
+// Angle you see on the screen (measured in real pixels, so it is not stretched)
+function angle2D(a, b, c) {
+  var w = canvas.width, h = canvas.height;
+  var v1x = (a.x - b.x) * w, v1y = (a.y - b.y) * h, v2x = (c.x - b.x) * w, v2y = (c.y - b.y) * h;
+  var m1 = Math.hypot(v1x, v1y), m2 = Math.hypot(v2x, v2y);
+  if (m1 === 0 || m2 === 0) return null;
+  var cos = (v1x * v2x + v1y * v2y) / (m1 * m2);
   return Math.acos(Math.max(-1, Math.min(1, cos))) * 180 / Math.PI;
 }
 
@@ -431,7 +463,7 @@ function trunk(lms, world) {
   };
 }
 
-// Landmarks used by each measurement type (s = 0 left, 1 right)
+// Landmarks used by each measurement type (s = 0 left, 1 right). The MIDDLE one is the joint.
 function triple(type, s) {
   var S = 11 + s, E = 13 + s, W = 15 + s, H = 23 + s, K = 25 + s, A = 27 + s, F = 31 + s;
   if (type === "elbow") return [S, E, W];
@@ -442,6 +474,7 @@ function triple(type, s) {
   return [S, H];   // lx, lz
 }
 
+// 3D angle (body model)
 function measureRaw(ex, lms, world) {
   if (ex.type === "lx" || ex.type === "lz") {
     var t = trunk(lms, world);
@@ -449,6 +482,19 @@ function measureRaw(ex, lms, world) {
   }
   var tr = triple(ex.type, sideNum());
   return angle3D(world[tr[0]], world[tr[1]], world[tr[2]]);
+}
+
+// 2D angle (what you see on the screen)
+function measure2D(ex, ilms) {
+  if (ex.type === "lx" || ex.type === "lz") {
+    var sh = [11, 12].filter(function (i) { return seen(ilms[i]); });
+    var hp = [23, 24].filter(function (i) { return seen(ilms[i]); });
+    if (!sh.length || !hp.length) return null;
+    var s = mid(sh.map(function (i) { return ilms[i]; })), h = mid(hp.map(function (i) { return ilms[i]; }));
+    return Math.atan2(Math.abs((s.x - h.x) * canvas.width), Math.abs((s.y - h.y) * canvas.height)) * 180 / Math.PI;
+  }
+  var tr = triple(ex.type, sideNum());
+  return angle2D(ilms[tr[0]], ilms[tr[1]], ilms[tr[2]]);
 }
 
 function allSeen(lms, idx) { return idx.every(function (i) { return seen(lms[i]); }); }
@@ -578,7 +624,7 @@ function clearPosture() {
   feedbackText.textContent = "Posture feedback appears here";
   feedbackEl.className = "feedback"; cam.className = "cam";
   leanNow.textContent = "-"; speedNow.textContent = "-"; yawNow.textContent = "-"; planeNow.textContent = "-"; postureStat.textContent = "-";
-  progNow.textContent = "-";
+  progNow.textContent = "-"; a2Now.textContent = "-"; a3Now.textContent = "-";
 }
 
 // ---------- Dashboard ----------
@@ -652,15 +698,15 @@ function clearHistory() {
   storeSessions([]); renderHistory(); say("History cleared.");
 }
 
-// ---------- Personal calibration ----------
+// ---------- Personal calibration (kept separately for each angle method) ----------
 var CAL_PREFIX = "physiotrack:cal:";
 var calMin = 0, calMax = 0, calEnd = 0, calCount = 0;
 
-function calKey() { return CAL_PREFIX + curEx().name + ":" + sideNum(); }
+function calKey() { return CAL_PREFIX + curEx().name + ":" + sideNum() + ":" + angleMethod; }
 
 function getRange(ex) {
   try {
-    var raw = localStorage.getItem(CAL_PREFIX + ex.name + ":" + sideNum());
+    var raw = localStorage.getItem(CAL_PREFIX + ex.name + ":" + sideNum() + ":" + angleMethod);
     if (raw) {
       var c = JSON.parse(raw);
       if (typeof c.start === "number" && typeof c.end === "number") return { start: c.start, end: c.end, custom: true };
@@ -807,14 +853,16 @@ function updateCounter(angle) {
 var rec = { on: false, rows: [], t0: 0, repsAtStart: 0, partialsAtStart: 0 };
 var csvText = "";
 
-function recAdd(raw, smooth) {
+function recAdd(raw, smooth, a2, a3) {
   if (!rec.on) return;
   rec.rows.push([
     ((performance.now() - rec.t0) / 1000).toFixed(2),
     raw === null ? "" : raw.toFixed(1),
     smooth === null ? "" : smooth.toFixed(1),
     smooth === null ? "" : progressOf(smooth).toFixed(2),
-    state, reps
+    state, reps,
+    a2 === null || a2 === undefined ? "" : a2.toFixed(1),
+    a3 === null || a3 === undefined ? "" : a3.toFixed(1)
   ]);
   if (rec.rows.length >= MAX_REC_ROWS) stopRecording();
 }
@@ -834,13 +882,13 @@ function stopRecording() {
   $("recBtn").textContent = "Record test data"; $("recBtn").classList.remove("stop");
   var rows = rec.rows;
   if (rows.length < 5) { say("Recording was too short. Try again.", "error"); return; }
-  csvText = "seconds,raw_deg,smooth_deg,progress,state,reps\n" + rows.map(function (r) { return r.join(","); }).join("\n");
+  csvText = "seconds,raw_deg,smooth_deg,progress,state,reps,angle2d_deg,angle3d_deg\n" + rows.map(function (r) { return r.join(","); }).join("\n");
   var rawV = [], smV = [];
   rows.forEach(function (r) { if (r[1] !== "") rawV.push(parseFloat(r[1])); if (r[2] !== "") smV.push(parseFloat(r[2])); });
   var secs = parseFloat(rows[rows.length - 1][0]);
   function mn(a) { return a.length ? Math.round(Math.min.apply(null, a)) : "-"; }
   function mx(a) { return a.length ? Math.round(Math.max.apply(null, a)) : "-"; }
-  $("recSummary").textContent = curEx().name + " (" + sideName() + "): " + rows.length + " frames in " + secs.toFixed(1) + " s. " +
+  $("recSummary").textContent = curEx().name + " (" + sideName() + "), method " + angleMethod.toUpperCase() + ": " + rows.length + " frames in " + secs.toFixed(1) + " s. " +
     "Raw angle " + mn(rawV) + " to " + mx(rawV) + " deg. Smoothed " + mn(smV) + " to " + mx(smV) + " deg. " +
     "App counted " + (reps - rec.repsAtStart) + " rep(s) and " + (partials - rec.partialsAtStart) + " partial. " +
     "Compare this with your own rep count and a protractor.";
@@ -985,6 +1033,55 @@ $("styleBtn").addEventListener("click", function () {
   $("styleBtn").textContent = "View style: " + STYLE_NAMES[styleMode];
 });
 
+// ---------- Angle drawn on the joint ----------
+function drawText(x, y, text, size, col) {
+  ctx.save();
+  ctx.translate(x, y);
+  if (facing === "user") ctx.scale(-1, 1);          // the front camera view is mirrored, so flip the text back
+  ctx.font = "700 " + size + "px system-ui, sans-serif";
+  ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.lineJoin = "round";
+  ctx.lineWidth = size / 3; ctx.strokeStyle = "#0a1628";
+  ctx.strokeText(text, 0, 0);
+  ctx.fillStyle = col; ctx.fillText(text, 0, 0);
+  ctx.restore();
+}
+
+function drawAngleLabel(ilms, angle, p) {
+  var ex = curEx(), w = canvas.width, h = canvas.height;
+  var col = p >= END_ZONE ? "#2dd4bf" : "#ffffff";
+  var size = Math.max(18, Math.round(w / 26));
+
+  if (ex.type === "lx" || ex.type === "lz") {      // trunk lean: label beside the middle of the trunk
+    var sh = [11, 12].filter(function (i) { return seen(ilms[i]); });
+    var hp = [23, 24].filter(function (i) { return seen(ilms[i]); });
+    if (!sh.length || !hp.length) return;
+    var s = mid(sh.map(function (i) { return ilms[i]; })), hh = mid(hp.map(function (i) { return ilms[i]; }));
+    drawText(((s.x + hh.x) / 2) * w + size * 2.2, ((s.y + hh.y) / 2) * h, "Lean " + Math.round(angle) + "\u00B0", size, col);
+    return;
+  }
+
+  var tr = triple(ex.type, sideNum());
+  var A = ilms[tr[0]], V = ilms[tr[1]], B = ilms[tr[2]];
+  var ax = A.x * w, ay = A.y * h, vx = V.x * w, vy = V.y * h, bx = B.x * w, by = B.y * h;
+  var a1 = Math.atan2(ay - vy, ax - vx), a2 = Math.atan2(by - vy, bx - vx), d = a2 - a1;
+  while (d > Math.PI) d -= 2 * Math.PI;
+  while (d <= -Math.PI) d += 2 * Math.PI;
+  var l1 = Math.hypot(ax - vx, ay - vy), l2 = Math.hypot(bx - vx, by - vy);
+  var r = Math.min(size * 1.6, 0.45 * Math.min(l1, l2));
+  if (r < 8) return;
+
+  ctx.save();
+  ctx.fillStyle = "rgba(45,212,191,0.28)"; ctx.strokeStyle = col; ctx.lineWidth = Math.max(2, w / 300);
+  ctx.beginPath(); ctx.moveTo(vx, vy); ctx.arc(vx, vy, r, a1, a1 + d, d < 0); ctx.closePath();
+  ctx.fill(); ctx.stroke();
+  ctx.restore();
+
+  var ab = a1 + d / 2, off = r + size * 1.1;
+  var tx = Math.max(size * 1.6, Math.min(w - size * 1.6, vx + Math.cos(ab) * off));
+  var ty = Math.max(size, Math.min(h - size, vy + Math.sin(ab) * off));
+  drawText(tx, ty, Math.round(angle) + "\u00B0", size, col);
+}
+
 // ---------- Main frame handler ----------
 function showResult(result) {
   var lms = result.landmarks && result.landmarks[0];
@@ -992,9 +1089,9 @@ function showResult(result) {
   if (!lms || !world) {
     clearCanvas();
     bodyStatus.textContent = "No"; bodyStatus.className = "bad";
-    angleFilter.reset(); speedSamples = []; swaySamples = []; wfilters = {};
+    angleFilter.reset(); speedSamples = []; swaySamples = []; wfilters = {}; imgFilters = {};
     lastGoodAngle = null; holdFrames = 0;
-    recAdd(null, null);
+    recAdd(null, null, null, null);
     if (state === "calibrating") { calibrateStep(null); return; }
     updateCounter(null);
     if (state === "setup") { setupCount = 0; setFeedback("Step into the camera view", "bad"); }
@@ -1002,13 +1099,14 @@ function showResult(result) {
     return;
   }
   bodyStatus.textContent = "Yes"; bodyStatus.className = "good";
-  drawSkeleton(lms);
 
-  var fw = smoothWorld(world);     // steadied 3D points used for every measurement
+  var fl = smoothImg(lms);          // steadied on-screen points (drawing and 2D angle)
+  drawSkeleton(fl);
+  var fw = smoothWorld(world);      // steadied 3D points (3D angle)
   updateAutoSide(lms);
 
   if (state === "setup") {
-    var s = checkSetup(lms, fw);
+    var s = checkSetup(fl, fw);
     if (s.ok) {
       setupCount++;
       setFeedback(s.text, "ok");
@@ -1021,25 +1119,31 @@ function showResult(result) {
     return;
   }
 
-  var ex = curEx(), angle = null, raw = null;
-  if (allSeen(lms, triple(ex.type, sideNum()))) {
-    raw = measureRaw(ex, lms, world);
-    var sm = measureRaw(ex, lms, fw);
+  var ex = curEx(), angle = null, raw = null, a2 = null, a3 = null;
+  if (allSeen(fl, triple(ex.type, sideNum()))) {
+    a2 = measure2D(ex, lms);                  // unsmoothed values, shown for comparison
+    a3 = measureRaw(ex, lms, world);
+    raw = angleMethod === "2d" ? a2 : a3;
+    var sm = angleMethod === "2d" ? measure2D(ex, fl) : measureRaw(ex, lms, fw);
     if (sm !== null) { angle = angleFilter.filter(sm, performance.now()); lastGoodAngle = angle; holdFrames = 0; }
   } else if (lastGoodAngle !== null && holdFrames < HOLD_FRAMES) {
     holdFrames++; angle = lastGoodAngle;           // brief gap: keep the last good value
   } else { angleFilter.reset(); speedSamples = []; lastGoodAngle = null; }
 
+  a2Now.textContent = a2 === null ? "-" : Math.round(a2) + "\u00B0";
+  a3Now.textContent = a3 === null ? "-" : Math.round(a3) + "\u00B0";
+  if (angle !== null) drawAngleLabel(fl, angle, progressOf(angle));
+
   yawNow.textContent = Math.round(bodyTurn(fw)) + "\u00B0";
   computePlane(fw);
-  recAdd(raw, angle);
+  recAdd(raw, angle, a2, a3);
   if (state === "calibrating") {
     angleNow.textContent = angle === null ? "-" : Math.round(angle) + "\u00B0";
     calibrateStep(angle);
     return;
   }
   updateCounter(angle);
-  showFeedback(checkPosture(lms, fw, angle));
+  showFeedback(checkPosture(fl, fw, angle));
 }
 
 function loop() {
@@ -1088,7 +1192,7 @@ async function startCamera() {
     startBtn.disabled = true; stopBtn.disabled = false; switchBtn.disabled = false;
     say(poseLandmarker ? "Camera on. Follow the setup message below the video." : "Camera on. AI model still loading...", "ok");
     state = "setup"; setupCount = 0; moving = false; badThisRep = false; lostFrames = 0; planeBad = false;
-    peak = 0; holdSince = 0; lastGoodAngle = null; holdFrames = 0; wfilters = {}; extreme = null;
+    peak = 0; holdSince = 0; lastGoodAngle = null; holdFrames = 0; wfilters = {}; imgFilters = {}; extreme = null;
     angleFilter.reset(); clearPosture();
     running = true; runStart = Date.now();
     phaseEl.textContent = "Setting up your position";
@@ -1196,6 +1300,18 @@ CATS.forEach(function (c) {
   var o = document.createElement("option"); o.textContent = c; categorySel.appendChild(o);
 });
 
+// ---------- Angle method button ----------
+function updateMethodBtn() {
+  $("methodBtn").textContent = "Angle method: " + (angleMethod === "2d" ? "Screen (2D)" : "Body (3D)");
+}
+$("methodBtn").addEventListener("click", function () {
+  angleMethod = angleMethod === "2d" ? "3d" : "2d";
+  try { localStorage.setItem("physiotrack:method", angleMethod); } catch (e) {}
+  updateMethodBtn();
+  stopRecording(); showTip(); resetCounter();
+  say("Angle method: " + (angleMethod === "2d" ? "Screen (2D), the angle you see on the screen." : "Body (3D), the angle in the body model.") + " Recalibrate if you use a personal range.", "ok");
+});
+
 startBtn.addEventListener("click", startCamera);
 $("calBtn").addEventListener("click", startCalibration);
 $("calClearBtn").addEventListener("click", clearCalibration);
@@ -1214,6 +1330,7 @@ exerciseSel.addEventListener("change", onExerciseChange);
 sideSel.addEventListener("change", function () { autoPending = 0; showTip(); resetCounter(); });
 targetSel.addEventListener("change", function () { goalShown = reps >= targetReps(); updateDashboard(); });
 
+updateMethodBtn();
 fillExercises();
 renderHistory();
 loadModel();
