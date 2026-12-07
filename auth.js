@@ -1,4 +1,4 @@
-// auth.js - Firebase sign-in, cloud saving and physiotherapist dashboard for AI PhysioTrack
+// auth.js - Patient / physiotherapist sign-in, cloud saving and dashboard for AI PhysioTrack
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import {
   getAuth, onAuthStateChanged, createUserWithEmailAndPassword, signInWithEmailAndPassword,
@@ -31,7 +31,6 @@ function showSetupBanner() {
   b.textContent = "Sign-in is not set up yet. Open auth.js in GitHub and replace the four PASTE_ values with your Firebase details.";
   b.style.cssText = "position:fixed;left:0;right:0;top:0;z-index:2000;background:#f87171;color:#0a1628;padding:12px;font:600 14px system-ui,sans-serif;text-align:center";
   document.body.appendChild(b);
-  console.info("Cloud sign-in is off: add your Firebase details to auth.js.");
 }
 
 function h(tag, props, kids) {
@@ -52,8 +51,9 @@ function start() {
   try { db = initializeFirestore(app, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) }); }
   catch (e) { db = getFirestore(app); }
 
-  var user = null, profile = null, role = "patient", mode = "signin", selected = "all", cache = null;
-  var consentGiven = false, pendingName = "";
+  var user = null, profile = null, role = "patient", pending = false;
+  var chosen = "patient", mode = "signin", selected = "all", cache = null;
+  var consentGiven = false, pendingName = "", pendingClinic = "", pendingLicence = "";
   var gate, gateMsg, bar, statusEl, panel, panelBody;
 
   var css = document.createElement("style");
@@ -63,6 +63,9 @@ function start() {
     ".pt-card h1{margin:0;font-size:1.5rem}" +
     ".pt-sub{margin:0 0 6px;color:var(--muted);font-size:.95rem}" +
     ".pt-card input[type=text],.pt-card input[type=email],.pt-card input[type=password]{width:100%;padding:12px;font-size:1rem;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--text)}" +
+    ".pt-role{display:grid;gap:4px;text-align:left;padding:14px 16px;min-height:84px}" +
+    ".pt-role b{font-size:1.1rem;color:var(--teal)}" +
+    ".pt-role span{font-weight:400;color:var(--muted);font-size:.9rem}" +
     ".pt-consent{display:none;gap:10px;align-items:flex-start;color:var(--muted);font-size:.85rem}" +
     ".pt-consent input{margin-top:3px;flex:none}" +
     ".pt-consent label{margin:0}" +
@@ -80,28 +83,47 @@ function start() {
     ".pt-table{border-collapse:collapse;width:100%;font-size:.85rem;white-space:nowrap}" +
     ".pt-table th,.pt-table td{text-align:left;padding:6px 10px;border-bottom:1px solid var(--line)}" +
     ".pt-table th{color:var(--muted);font-weight:600}" +
-    ".pt-note{color:var(--muted);font-size:.9rem;margin:6px 0}";
+    ".pt-note{color:var(--muted);font-size:.9rem;margin:6px 0}" +
+    ".pt-pend{padding:8px 0;border-bottom:1px solid var(--line);font-size:.9rem}" +
+    ".pt-pend button{min-height:40px;padding:0 14px;margin-top:6px}";
   document.head.appendChild(css);
 
-  // ---------- Sign-in screen ----------
-  var CONSENT_TEXT = "My exercise results (reps, form score, time) are saved online and can be seen by my physiotherapist. My camera video is never uploaded.";
+  // ---------- Sign-in screen: choose patient or physiotherapist, then sign in ----------
+  var PATIENT_CONSENT = "My exercise and assessment results (reps, form score, time, measurements) are saved online and can be seen by my physiotherapist. My camera video is never uploaded.";
+  var PHYSIO_CONSENT = "I will handle my patients' health information confidentially and lawfully, and I confirm the details I entered are correct.";
+
+  function roleBtn(r, title, text) {
+    var b = h("button", { class: "pt-role" }, [h("b", { text: title }), h("span", { text: text })]);
+    b.addEventListener("click", function () { showForm(r); });
+    return b;
+  }
+  var chooser = h("div", { class: "pt-card" }, [
+    h("h1", { text: "AI PhysioTrack" }),
+    h("p", { class: "pt-sub", text: "Who is signing in?" }),
+    roleBtn("patient", "I am a patient", "Do your exercises and assessments, and share your progress with your physiotherapist."),
+    roleBtn("physio", "I am a physiotherapist", "Review your patients' exercise sessions and assessments.")
+  ]);
+
+  var backBtn = h("button", { class: "pt-link", text: "\u2190 Back" });
+  var formTitle = h("h1", { text: "Patient sign in" });
+  var formSub = h("p", { class: "pt-sub", text: "" });
   var nameIn = h("input", { type: "text", placeholder: "Full name", autocomplete: "name" });
+  var clinicIn = h("input", { type: "text", placeholder: "Clinic or hospital name", autocomplete: "organization" });
+  var licenceIn = h("input", { type: "text", placeholder: "Registration number (optional)" });
   var emailIn = h("input", { type: "email", placeholder: "Email", autocomplete: "email" });
   var passIn = h("input", { type: "password", placeholder: "Password (8+ characters)", autocomplete: "current-password" });
   var consentBox = h("input", { type: "checkbox", id: "ptConsent" });
-  var consentRow = h("div", { class: "pt-consent" }, [consentBox, h("label", { for: "ptConsent", text: "I understand: " + CONSENT_TEXT })]);
+  var consentLabel = h("label", { for: "ptConsent", text: "" });
+  var consentRow = h("div", { class: "pt-consent" }, [consentBox, consentLabel]);
+  var physioNote = h("p", { class: "pt-note", text: "New physiotherapist accounts are approved manually. Until you are approved you will see the patient view." });
   gateMsg = h("p", { class: "pt-msg" });
   var submitBtn = h("button", { class: "main", text: "Sign in" });
   var googleBtn = h("button", { text: "Continue with Google" });
   var toggleBtn = h("button", { class: "pt-link" });
   var forgotBtn = h("button", { class: "pt-link", text: "Forgot password?" });
-  gate = h("div", { class: "pt-gate" }, [
-    h("div", { class: "pt-card" }, [
-      h("h1", { text: "AI PhysioTrack" }),
-      h("p", { class: "pt-sub", text: "Sign in to track your rehabilitation exercises." }),
-      nameIn, emailIn, passIn, consentRow, gateMsg, submitBtn, googleBtn, toggleBtn, forgotBtn
-    ])
-  ]);
+  var formBox = h("div", { class: "pt-card" }, [backBtn, formTitle, formSub, nameIn, clinicIn, licenceIn, emailIn, passIn, consentRow, physioNote, gateMsg, submitBtn, googleBtn, toggleBtn, forgotBtn]);
+
+  gate = h("div", { class: "pt-gate" }, [chooser, formBox]);
   document.body.appendChild(gate);
 
   function say(text, isErr) { gateMsg.textContent = text; gateMsg.className = "pt-msg" + (isErr ? " err" : ""); }
@@ -122,10 +144,22 @@ function start() {
     return (e && e.message) || "Something went wrong. Try again.";
   }
 
+  function showChooser() { chooser.style.display = "grid"; formBox.style.display = "none"; }
+  function showForm(r) {
+    chosen = r;
+    chooser.style.display = "none"; formBox.style.display = "grid";
+    formTitle.textContent = r === "physio" ? "Physiotherapist sign in" : "Patient sign in";
+    formSub.textContent = r === "physio" ? "Review your patients' sessions and assessments." : "Track your exercises and assessments.";
+    consentLabel.textContent = "I understand: " + (r === "physio" ? PHYSIO_CONSENT : PATIENT_CONSENT);
+    setMode("signin");
+  }
   function setMode(m) {
     mode = m;
-    var up = m === "signup";
+    var up = m === "signup", physio = chosen === "physio";
     nameIn.style.display = up ? "block" : "none";
+    clinicIn.style.display = up && physio ? "block" : "none";
+    licenceIn.style.display = up && physio ? "block" : "none";
+    physioNote.style.display = up && physio ? "block" : "none";
     consentRow.style.display = up ? "flex" : "none";
     passIn.autocomplete = up ? "new-password" : "current-password";
     submitBtn.textContent = up ? "Create account" : "Sign in";
@@ -133,20 +167,21 @@ function start() {
     forgotBtn.style.display = up ? "none" : "block";
     say("", false);
   }
-  setMode("signin");
+  showChooser();
 
   async function submit() {
     var email = emailIn.value.trim(), pass = passIn.value;
     if (!email || !pass) { say("Enter your email and password.", true); return; }
     if (mode === "signup") {
       if (!nameIn.value.trim()) { say("Enter your name.", true); return; }
+      if (chosen === "physio" && !clinicIn.value.trim()) { say("Enter your clinic or hospital name.", true); return; }
       if (pass.length < 8) { say("Use a password of at least 8 characters.", true); return; }
       if (!consentBox.checked) { say("Please tick the box to agree.", true); return; }
     }
     submitBtn.disabled = true;
     try {
       if (mode === "signup") {
-        consentGiven = true; pendingName = nameIn.value.trim();
+        consentGiven = true; pendingName = nameIn.value.trim(); pendingClinic = clinicIn.value.trim(); pendingLicence = licenceIn.value.trim();
         var cred = await createUserWithEmailAndPassword(auth, email, pass);
         try { await updateProfile(cred.user, { displayName: pendingName }); } catch (e2) {}
       } else {
@@ -159,14 +194,16 @@ function start() {
 
   async function google() {
     if (mode === "signup" && !consentBox.checked) { say("Please tick the box to agree.", true); return; }
+    if (mode === "signup" && chosen === "physio" && !clinicIn.value.trim()) { say("Enter your clinic or hospital name.", true); return; }
     consentGiven = mode === "signup" && consentBox.checked;
-    pendingName = nameIn.value.trim();
+    pendingName = nameIn.value.trim(); pendingClinic = clinicIn.value.trim(); pendingLicence = licenceIn.value.trim();
     try { await signInWithPopup(auth, new GoogleAuthProvider()); }
     catch (e) { say(friendly(e), true); }
   }
 
   submitBtn.addEventListener("click", submit);
   googleBtn.addEventListener("click", google);
+  backBtn.addEventListener("click", showChooser);
   passIn.addEventListener("keydown", function (e) { if (e.key === "Enter") submit(); });
   toggleBtn.addEventListener("click", function () { setMode(mode === "signup" ? "signin" : "signup"); });
   forgotBtn.addEventListener("click", async function () {
@@ -180,6 +217,7 @@ function start() {
     var stop = document.getElementById("stopBtn");
     if (stop && !stop.disabled) stop.click();       // switch the camera off
     passIn.value = "";
+    showChooser();
     gate.style.display = "flex";
   }
 
@@ -199,7 +237,7 @@ function start() {
 
   function buildBar() {
     if (bar && bar.parentNode) bar.parentNode.removeChild(bar);
-    var label = role === "physio" ? "Physiotherapist" : "Patient";
+    var label = role === "physio" ? "Physiotherapist" : pending ? "Patient - physiotherapist access pending" : "Patient";
     statusEl = h("span", { class: "pt-status" });
     var out = h("button", { text: "Sign out" });
     out.addEventListener("click", function () { signOut(auth); });
@@ -237,6 +275,7 @@ function start() {
   function draw() {
     if (!cache || !panelBody) return;
     var sessions = cache.sessions, people = cache.people, isPhysio = role === "physio";
+    var assessments = cache.assessments;
     panelBody.textContent = "";
 
     var stats = {};
@@ -256,10 +295,29 @@ function start() {
       var ids = Object.keys(people);
       ids.sort(function (x, y) { return ((stats[y] && stats[y].last) || "") > ((stats[x] && stats[x].last) || "") ? 1 : -1; });
       panelBody.appendChild(h("p", { class: "pt-note", text: ids.length + " account(s). Latest activity first." }));
-      panelBody.appendChild(table(["Person", "Sessions", "Total reps", "Avg form", "Last active"],
+
+      var pend = ids.filter(function (id) { return people[id].requestedRole === "physio" && !cache.roles[id]; });
+      if (pend.length) {
+        panelBody.appendChild(h("h2", { text: "Physiotherapist access requests" }));
+        pend.forEach(function (id) {
+          var p = people[id];
+          var copy = h("button", { text: "Copy UID" });
+          copy.addEventListener("click", function () {
+            if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(id).then(function () { copy.textContent = "Copied"; });
+          });
+          panelBody.appendChild(h("div", { class: "pt-pend" }, [
+            h("div", { text: nameOf(p) + " - " + (p.clinic || "no clinic given") + (p.licence ? " - reg. " + p.licence : "") }),
+            h("div", { class: "small", text: p.email || "" }),
+            copy
+          ]));
+        });
+        panelBody.appendChild(h("p", { class: "pt-note", text: "To approve: in Firebase open Firestore, then roles, and add a document whose ID is the person's UID with a field role (string) set to physio." }));
+      }
+
+      panelBody.appendChild(table(["Person", "Role", "Sessions", "Total reps", "Avg form", "Last active"],
         ids.map(function (id) {
           var a = stats[id];
-          return [nameOf(people[id]), a ? a.n : 0, a ? a.reps : 0, avgForm(a), a ? fmtDate(a.last) : "never"];
+          return [nameOf(people[id]), cache.roles[id] === "physio" ? "Physio" : "Patient", a ? a.n : 0, a ? a.reps : 0, avgForm(a), a ? fmtDate(a.last) : "never"];
         })));
       var sel = h("select");
       sel.appendChild(h("option", { value: "all", text: "All people" }));
@@ -267,7 +325,7 @@ function start() {
       sel.value = ids.indexOf(selected) >= 0 ? selected : "all";
       selected = sel.value;
       sel.addEventListener("change", function () { selected = sel.value; draw(); });
-      panelBody.appendChild(h("label", { text: "Show sessions for" }));
+      panelBody.appendChild(h("label", { text: "Show details for" }));
       panelBody.appendChild(sel);
     } else {
       var me = stats[user.uid];
@@ -277,6 +335,7 @@ function start() {
     var list = sessions.filter(function (s) { return !isPhysio || selected === "all" || s.userId === selected; });
     if (list.length) {
       var shown = list.slice(0, 50);
+      panelBody.appendChild(h("h2", { text: "Exercise sessions" }));
       panelBody.appendChild(table(
         isPhysio ? ["Person", "Exercise", "Reps", "Form", "Time", "Date"] : ["Exercise", "Reps", "Form", "Time", "Date"],
         shown.map(function (s) {
@@ -287,29 +346,59 @@ function start() {
         })));
       panelBody.appendChild(h("p", { class: "pt-note", text: "Showing the latest " + shown.length + " of " + list.length + " session(s)." }));
     }
+
+    var alist = assessments.filter(function (a) { return !isPhysio || selected === "all" || a.userId === selected; });
+    if (alist.length) {
+      panelBody.appendChild(h("h2", { text: "Assessments" }));
+      panelBody.appendChild(table(
+        isPhysio ? ["Person", "Test", "In range", "To review", "Date"] : ["Test", "In range", "To review", "Date"],
+        alist.slice(0, 50).map(function (a) {
+          var rs = a.results || [];
+          var okN = rs.filter(function (r) { return r.status === "ok"; }).length;
+          var flags = rs.filter(function (r) { return r.status !== "ok"; }).map(function (r) { return r.label + " " + r.value + (r.unit || ""); }).join("; ") || "-";
+          var row = [a.test, okN + "/" + rs.length, flags, fmtDate(a.performedAt)];
+          if (isPhysio) row.unshift(nameOf(people[a.userId]));
+          return row;
+        })));
+    } else if (!isPhysio) {
+      panelBody.appendChild(h("p", { class: "pt-note", text: "No saved assessments yet." }));
+    }
+    if (cache.warn) panelBody.appendChild(h("p", { class: "pt-note", text: cache.warn }));
+  }
+
+  async function safeDocs(q, warnings, what) {
+    try { var snap = await getDocs(q); return snap.docs.map(function (d) { var o = d.data(); o.id = d.id; return o; }); }
+    catch (e) { warnings.push("Could not load " + what + " (" + (e.code || e.message) + "). Check the Firestore rules."); return []; }
   }
 
   async function loadDashboard() {
     if (!user || !panelBody) return;
     panelBody.textContent = "Loading...";
+    var warnings = [];
     try {
       var sq = role === "physio"
         ? query(collection(db, "sessions"), orderBy("performedAt", "desc"), limit(300))
         : query(collection(db, "sessions"), where("userId", "==", user.uid), limit(300));
-      var sSnap = await getDocs(sq);
-      var sessions = sSnap.docs.map(function (d) { var o = d.data(); o.id = d.id; return o; });
+      var aq = role === "physio"
+        ? query(collection(db, "assessments"), orderBy("performedAt", "desc"), limit(200))
+        : query(collection(db, "assessments"), where("userId", "==", user.uid), limit(200));
+      var sessions = await safeDocs(sq, warnings, "sessions");
+      var assessments = await safeDocs(aq, warnings, "assessments");
       sessions.sort(function (a, b) { return a.performedAt < b.performedAt ? 1 : -1; });
-      var people = {};
+      assessments.sort(function (a, b) { return a.performedAt < b.performedAt ? 1 : -1; });
+      var people = {}, roles = {};
       if (role === "physio") {
         var pSnap = await getDocs(collection(db, "profiles"));
         pSnap.forEach(function (d) { people[d.id] = d.data(); });
+        try { var rSnap = await getDocs(collection(db, "roles")); rSnap.forEach(function (d) { roles[d.id] = d.data().role; }); }
+        catch (e) { warnings.push("Could not read approvals (" + (e.code || e.message) + ")."); }
       } else people[user.uid] = profile;
-      cache = { sessions: sessions, people: people };
+      cache = { sessions: sessions, assessments: assessments, people: people, roles: roles, warn: warnings.join(" ") };
       draw();
     } catch (e) { panelBody.textContent = "Could not load activity: " + (e.code || e.message); }
   }
 
-  // ---------- Saving sessions online (Firestore keeps them safe while offline) ----------
+  // ---------- Saving online (Firestore keeps results safe while offline) ----------
   function uid() { return (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2); }
 
   function saveLast() {
@@ -330,31 +419,56 @@ function start() {
     }).catch(function (e) { setStatus("Could not save: " + (e.code || e.message)); });
   }
 
+  function saveAssessment(e) {
+    if (!user) return;
+    var r = (e && e.detail) || {};
+    var data = {
+      userId: user.uid, area: String(r.area || ""), test: String(r.test || ""), view: String(r.view || ""), side: String(r.side || ""),
+      results: (r.results || []).slice(0, 20).map(function (x) {
+        return { key: String(x.key), label: String(x.label), value: Number(x.value), unit: String(x.unit || ""), status: String(x.status) };
+      }),
+      performedAt: r.date || new Date().toISOString()
+    };
+    setStatus(navigator.onLine ? "Saving assessment..." : "Saved on this device. Will sync when online.");
+    setDoc(doc(db, "assessments", uid()), data).then(function () {
+      setStatus("Synced"); loadDashboard();
+    }).catch(function (err) { setStatus("Could not save: " + (err.code || err.message)); });
+  }
+
   // ---------- Session handling ----------
   async function ensureProfile(u) {
     var ref = doc(db, "profiles", u.uid), snap;
     try { snap = await getDoc(ref); } catch (e) { return { name: u.displayName || "", email: u.email || "" }; }
-    if (snap.exists()) return snap.data();
+    if (snap.exists()) {
+      var d = snap.data();
+      if (chosen === "physio" && d.requestedRole !== "physio") {
+        try { await setDoc(ref, { requestedRole: "physio" }, { merge: true }); d.requestedRole = "physio"; } catch (e2) {}
+      }
+      return d;
+    }
     if (!consentGiven) {
-      consentGiven = window.confirm("Before you continue: " + CONSENT_TEXT + "\n\nDo you agree?");
+      consentGiven = window.confirm("Before you continue: " + (chosen === "physio" ? PHYSIO_CONSENT : PATIENT_CONSENT) + "\n\nDo you agree?");
       if (!consentGiven) { signOut(auth); return null; }
     }
-    var p = { name: pendingName || u.displayName || "", email: u.email || "", consentAt: new Date().toISOString(), createdAt: new Date().toISOString() };
-    try { await setDoc(ref, p); } catch (e) { setStatus("Setup problem: " + (e.code || e.message)); }
+    var p = { name: pendingName || u.displayName || "", email: u.email || "", consentAt: new Date().toISOString(), createdAt: new Date().toISOString(),
+      requestedRole: chosen === "physio" ? "physio" : "patient" };
+    if (chosen === "physio") { p.clinic = pendingClinic; p.licence = pendingLicence; }
+    try { await setDoc(ref, p); } catch (e3) { setStatus("Setup problem: " + (e3.code || e3.message)); }
     return p;
   }
 
   async function apply(u) {
-    if (!u) { user = null; profile = null; role = "patient"; clearUi(); showGate(); return; }
+    if (!u) { user = null; profile = null; role = "patient"; pending = false; clearUi(); showGate(); return; }
     user = u;
     var p = await ensureProfile(u);
     if (!p) return;
     profile = p;
     role = "patient";
     try { var r = await getDoc(doc(db, "roles", u.uid)); if (r.exists() && r.data().role === "physio") role = "physio"; } catch (e) {}
+    pending = role !== "physio" && profile.requestedRole === "physio";
     gate.style.display = "none";
     buildBar(); buildPanel();
-    setStatus(navigator.onLine ? "Online" : "Offline");
+    setStatus(pending ? "Waiting for approval" : (navigator.onLine ? "Online" : "Offline"));
     loadDashboard();
   }
 
@@ -364,6 +478,7 @@ function start() {
   });
 
   window.addEventListener("physiotrack:saved", saveLast);
+  window.addEventListener("physiotrack:assessment", saveAssessment);
   window.addEventListener("online", function () { setStatus("Back online"); });
   window.addEventListener("offline", function () { setStatus("Offline"); });
 }
