@@ -106,7 +106,7 @@ summary{cursor:pointer;font-weight:600}
     <div id="ph" class="ph">Camera is off.<br>Tap Start Camera.</div>
   </div>
 
-  <div class="feedback" id="feedback"><span class="dot"></span><span id="feedbackText">Posture feedback appears here</span></div>
+  <div class="feedback" id="feedback"><span class="dot"></span><span lid="feedbackText">Posture feedback appears here</span></div>
   <p id="msg">Loading AI model...</p>
 
   <div class="btns">
@@ -1102,7 +1102,9 @@ function showResult(result) {
 
   var fl = smoothImg(lms);          // steadied on-screen points (drawing and 2D angle)
   drawSkeleton(fl);
-  var fw = smoothWorld(world);      // steadied 3D points (3D angle)
+var fw = smoothWorld(world);
+  if (window.PT_assess && window.PT_assess.active) { window.PT_assess.frame(typeof fl !== "undefined" ? fl : lms, fw); return; }
+     // steadied 3D points (3D angle)
   updateAutoSide(lms);
 
   if (state === "setup") {
@@ -1335,6 +1337,7 @@ fillExercises();
 renderHistory();
 loadModel();
 </script>
+<script type="module" src="assess.js"></script>
 <script type="module" src="auth.js"></script>
 </body>
 </html>
