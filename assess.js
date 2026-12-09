@@ -1,4 +1,4 @@
-// assess.js - Automated Postural Deformity Scanner & Plumb-Line Evaluator for AI PhysioTrack
+// assess.js - Automated Postural Deformity Scanner, Camera Controls & Front/Back Camera Switcher
 import { getApps } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import { getAuth } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
 import { getFirestore, doc, setDoc } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
@@ -27,6 +27,63 @@ import { getFirestore, doc, setDoc } from "https://www.gstatic.com/firebasejs/10
     ".pt-deform-rx{color:var(--teal);font-size:.82rem;margin-top:5px;font-weight:600}";
   document.head.appendChild(css);
 
+  // =========================================================================
+  // 1. GLOBAL FRONT / BACK CAMERA SWITCHER (WORKS ACROSS EXERCISE & POSTURE)
+  // =========================================================================
+  var currentFacing = "user"; // "user" (front) | "environment" (back)
+
+  if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+    var origGetUserMedia = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+    navigator.mediaDevices.getUserMedia = function (constraints) {
+      if (constraints && constraints.video && typeof constraints.video === "object") {
+        constraints.video.facingMode = currentFacing;
+      }
+      return origGetUserMedia(constraints);
+    };
+  }
+
+  async function flipCamera() {
+    currentFacing = currentFacing === "user" ? "environment" : "user";
+    var isFront = currentFacing === "user";
+
+    // Sync mirror checkbox & canvas/video mirror classes (back camera should not be mirrored)
+    var mirrorChk = document.getElementById("mirrorChk");
+    var vid = document.getElementById("video");
+    var ov = document.getElementById("overlay");
+    if (mirrorChk) mirrorChk.checked = isFront;
+    if (vid) vid.classList.toggle("mirror", isFront);
+    if (ov) ov.classList.toggle("mirror", isFront);
+
+    // Update all switch button labels
+    var label = isFront ? "🔄 Switch to Back Cam" : "🔄 Switch to Front Cam";
+    document.querySelectorAll(".pt-flip-cam-btn").forEach(function (b) {
+      b.textContent = label;
+    });
+
+    // If camera is currently running, restart it seamlessly with the new lens
+    var mainStartBtn = document.getElementById("startBtn");
+    if (mainStartBtn && mainStartBtn.textContent === "Stop Camera") {
+      mainStartBtn.click(); // Stop current stream
+      setTimeout(function () {
+        mainStartBtn.click(); // Restart with new facingMode
+      }, 350);
+    }
+  }
+
+  // Also inject a Switch Camera button inside the main Exercise setup card
+  var mainStartBtn = document.getElementById("startBtn");
+  if (mainStartBtn && mainStartBtn.parentNode) {
+    var exFlipBtn = document.createElement("button");
+    exFlipBtn.type = "button";
+    exFlipBtn.className = "full pt-flip-cam-btn";
+    exFlipBtn.textContent = "🔄 Switch to Back Cam";
+    exFlipBtn.addEventListener("click", flipCamera);
+    mainStartBtn.parentNode.insertBefore(exFlipBtn, mainStartBtn.nextSibling);
+  }
+
+  // =========================================================================
+  // 2. POSTURE ASSESSMENT CARD UI
+  // =========================================================================
   var card = document.createElement("div");
   card.className = "card pt-assess-card";
   card.innerHTML =
@@ -47,13 +104,42 @@ import { getFirestore, doc, setDoc } from "https://www.gstatic.com/firebasejs/10
       '</div>' +
     '</div>' +
     '<div class="btns">' +
-      '<button id="ptScanStartBtn" class="main full">Run 5-Second Posture Scan</button>' +
+      '<button type="button" id="ptPostureCamBtn">Start Camera</button>' +
+      '<button type="button" id="ptPostureFlipBtn" class="pt-flip-cam-btn">🔄 Switch to Back Cam</button>' +
+      '<button type="button" id="ptScanStartBtn" class="main full">Run 5-Second Posture Scan</button>' +
     '</div>' +
     '<div id="ptScanOutput"></div>';
 
   var wrap = document.querySelector(".wrap");
   if (wrap) wrap.appendChild(card);
 
+  // Sync Posture tab Start/Stop Camera & Flip buttons
+  var postureCamBtn = document.getElementById("ptPostureCamBtn");
+  var postureFlipBtn = document.getElementById("ptPostureFlipBtn");
+
+  if (postureFlipBtn) {
+    postureFlipBtn.addEventListener("click", flipCamera);
+  }
+
+  if (postureCamBtn && mainStartBtn) {
+    postureCamBtn.addEventListener("click", function () {
+      mainStartBtn.click();
+    });
+
+    function syncPostureCamLabel() {
+      postureCamBtn.textContent = mainStartBtn.textContent;
+      postureCamBtn.disabled = mainStartBtn.disabled;
+      postureCamBtn.classList.toggle("danger", mainStartBtn.textContent === "Stop Camera");
+    }
+
+    var btnObs = new MutationObserver(syncPostureCamLabel);
+    btnObs.observe(mainStartBtn, { childList: true, attributes: true, attributeFilter: ["disabled"] });
+    syncPostureCamLabel();
+  }
+
+  // =========================================================================
+  // 3. POSTURAL DEFORMITY DIAGNOSTIC ENGINE & PLUMB-LINE OVERLAY
+  // =========================================================================
   var scanBtn = document.getElementById("ptScanStartBtn");
   var viewSel = document.getElementById("ptScanView");
   var sideSel = document.getElementById("ptScanSide");
@@ -90,7 +176,6 @@ import { getFirestore, doc, setDoc } from "https://www.gstatic.com/firebasejs/10
     return s[Math.floor(s.length / 2)];
   }
 
-  // Draw clinical plumb line & horizontal level lines directly on camera overlay
   function drawPlumbOverlay(lms, view) {
     if (!overlay || !overlay.width) return;
     var ctx = overlay.getContext("2d");
@@ -102,12 +187,10 @@ import { getFirestore, doc, setDoc } from "https://www.gstatic.com/firebasejs/10
     ctx.strokeStyle = "rgba(45, 212, 191, 0.85)";
 
     if (view === "front") {
-      // Vertical center plumb line from mid-ankle
       if (seen(lms[27]) && seen(lms[28])) {
         var cx = ((lms[27].x + lms[28].x) / 2) * w;
         ctx.beginPath(); ctx.moveTo(cx, h * 0.05); ctx.lineTo(cx, h * 0.95); ctx.stroke();
       }
-      // Horizontal alignment bars across ears, shoulders, hips, knees
       [[7, 8], [11, 12], [23, 24], [25, 26]].forEach(function (pair) {
         var a = lms[pair[0]], b = lms[pair[1]];
         if (seen(a) && seen(b)) {
@@ -119,7 +202,6 @@ import { getFirestore, doc, setDoc } from "https://www.gstatic.com/firebasejs/10
         }
       });
     } else {
-      // Side view vertical plumb line from ankle (27 or 28)
       var s = sideSel.value === "right" ? 1 : 0;
       var ankle = lms[27 + s];
       if (seen(ankle)) {
@@ -130,32 +212,26 @@ import { getFirestore, doc, setDoc } from "https://www.gstatic.com/firebasejs/10
     ctx.restore();
   }
 
-  // Extract biomechanical angles per frame
   function sampleFrame(lms, world, view) {
     var row = {};
     if (view === "front") {
-      // 1. Ear / Head lateral tilt
       if (seen(lms[7]) && seen(lms[8])) {
         var dyE = (lms[8].y - lms[7].y), dxE = Math.abs(lms[8].x - lms[7].x) || 0.001;
-        row.headTilt = Math.atan2(dyE, dxE) * 180 / Math.PI; // + = right ear lower
+        row.headTilt = Math.atan2(dyE, dxE) * 180 / Math.PI;
       }
-      // 2. Shoulder level asymmetry
       if (seen(lms[11]) && seen(lms[12])) {
         var dyS = (lms[12].y - lms[11].y), dxS = Math.abs(lms[12].x - lms[11].x) || 0.001;
-        row.shoulderTilt = Math.atan2(dyS, dxS) * 180 / Math.PI; // + = right shoulder lower
+        row.shoulderTilt = Math.atan2(dyS, dxS) * 180 / Math.PI;
       }
-      // 3. Pelvic obliquity (hip level)
       if (seen(lms[23]) && seen(lms[24])) {
         var dyH = (lms[24].y - lms[23].y), dxH = Math.abs(lms[24].x - lms[23].x) || 0.001;
-        row.pelvisTilt = Math.atan2(dyH, dxH) * 180 / Math.PI; // + = right hip lower
+        row.pelvisTilt = Math.atan2(dyH, dxH) * 180 / Math.PI;
       }
-      // 4. Trunk lateral shift (Scoliosis list)
       if (seen(world[11]) && seen(world[12]) && seen(world[23]) && seen(world[24])) {
         var sx = (world[11].x + world[12].x) / 2, sy = (world[11].y + world[12].y) / 2;
         var hx = (world[23].x + world[24].x) / 2, hy = (world[23].y + world[24].y) / 2;
         row.trunkShift = Math.atan2(sx - hx, Math.abs(sy - hy) || 0.001) * 180 / Math.PI;
       }
-      // 5. Frontal Knee Alignment (Genu Valgum / Varum)
       if (seen(lms[23]) && seen(lms[25]) && seen(lms[27])) {
         row.leftKneeFrontal = degBetween(lms[23], lms[25], lms[27]);
       }
@@ -165,32 +241,27 @@ import { getFirestore, doc, setDoc } from "https://www.gstatic.com/firebasejs/10
     } else {
       var s = sideSel.value === "right" ? 1 : 0;
       var ear = world[7 + s], sh = world[11 + s], hip = world[23 + s], knee = world[25 + s], ankle = world[27 + s];
-      // 1. Forward Head Posture (ear forward of shoulder in Z-plane)
       if (seen(ear) && seen(sh)) {
         var dzHead = Math.abs(ear.z - sh.z);
         var dyHead = Math.abs(ear.y - sh.y) || 0.001;
         row.fhpAngle = Math.atan2(dzHead, dyHead) * 180 / Math.PI;
       }
-      // 2. Thoracic / Trunk Sagittal Inclination (Kyphosis vs Swayback)
       if (seen(sh) && seen(hip)) {
-        // Determine facing direction using nose vs ear z/x
         var dir = (lms[0] && lms[7 + s]) ? (lms[0].x > lms[7 + s].x ? 1 : -1) : 1;
         var fwdLean = ((lms[11 + s].x - lms[23 + s].x) * dir);
         var trunkH = Math.abs(lms[11 + s].y - lms[23 + s].y) || 0.001;
-        row.sagittalTrunk = Math.atan2(fwdLean, trunkH) * 180 / Math.PI; // + = forward kyphosis, - = swayback
+        row.sagittalTrunk = Math.atan2(fwdLean, trunkH) * 180 / Math.PI;
       }
-      // 3. Sagittal Knee Alignment (Genu Recurvatum vs Flexion posture)
       if (seen(hip) && seen(knee) && seen(ankle)) {
         var dirK = (lms[0] && lms[7 + s]) ? (lms[0].x > lms[7 + s].x ? 1 : -1) : 1;
         var kneeOffset = ((lms[25 + s].x - ((lms[23 + s].x + lms[27 + s].x) / 2)) * dirK);
         var legLen = Math.abs(lms[23 + s].y - lms[27 + s].y) || 0.001;
-        row.kneeSagittal = Math.atan2(kneeOffset, legLen) * 180 / Math.PI; // - = hyperextension (recurvatum), + = flexed
+        row.kneeSagittal = Math.atan2(kneeOffset, legLen) * 180 / Math.PI;
       }
     }
     return row;
   }
 
-  // Diagnostic engine: maps measured angles to clinical postural deformities
   function diagnoseDeformities(view) {
     var findings = [];
     var penalty = 0;
@@ -199,7 +270,7 @@ import { getFirestore, doc, setDoc } from "https://www.gstatic.com/firebasejs/10
       findings.push({
         name: name,
         status: status,
-        severity: severityClass, // "ok" | "mild" | "mod"
+        severity: severityClass,
         measured: measuredText,
         note: clinicalNote,
         rx: correctiveRx
@@ -214,7 +285,6 @@ import { getFirestore, doc, setDoc } from "https://www.gstatic.com/firebasejs/10
       var lKnee = median(samples.map(function (r) { return r.leftKneeFrontal; }).filter(function (v) { return v !== null && v !== undefined; }));
       var rKnee = median(samples.map(function (r) { return r.rightKneeFrontal; }).filter(function (v) { return v !== null && v !== undefined; }));
 
-      // 1. Cervical Lateral Tilt
       if (head !== null) {
         var absH = Math.abs(head);
         var sideH = head > 0 ? "Right" : "Left";
@@ -229,7 +299,6 @@ import { getFirestore, doc, setDoc } from "https://www.gstatic.com/firebasejs/10
         }
       }
 
-      // 2. Shoulder Asymmetry / Functional Scoliosis Indicator
       if (sh !== null) {
         var absS = Math.abs(sh);
         var lowS = sh > 0 ? "Right" : "Left";
@@ -244,7 +313,6 @@ import { getFirestore, doc, setDoc } from "https://www.gstatic.com/firebasejs/10
         }
       }
 
-      // 3. Pelvic Obliquity & Trunk Shift
       if (pelv !== null) {
         var absP = Math.abs(pelv);
         var lowP = pelv > 0 ? "Right" : "Left";
@@ -267,7 +335,6 @@ import { getFirestore, doc, setDoc } from "https://www.gstatic.com/firebasejs/10
           "Recommended: Standing side bend & core stabilization.");
       }
 
-      // 4. Genu Valgum (Knock-Knees) / Genu Varum (Bow-Legs)
       if (lKnee !== null && rKnee !== null) {
         var avgKnee = (lKnee + rKnee) / 2;
         if (avgKnee >= 172 && avgKnee <= 183) {
@@ -286,12 +353,10 @@ import { getFirestore, doc, setDoc } from "https://www.gstatic.com/firebasejs/10
         }
       }
     } else {
-      // SIDE VIEW (SAGITTAL PLANE)
       var fhp = median(samples.map(function (r) { return r.fhpAngle; }).filter(function (v) { return v !== undefined; }));
       var trunkSag = median(samples.map(function (r) { return r.sagittalTrunk; }).filter(function (v) { return v !== undefined; }));
       var kneeSag = median(samples.map(function (r) { return r.kneeSagittal; }).filter(function (v) { return v !== undefined; }));
 
-      // 1. Forward Head Posture (FHP)
       if (fhp !== null) {
         if (fhp <= 15) {
           addFinding("Craniovertebral / Head Plumb Alignment", "Normal", "ok", fhp.toFixed(1) + "° off plumb",
@@ -305,7 +370,6 @@ import { getFirestore, doc, setDoc } from "https://www.gstatic.com/firebasejs/10
         }
       }
 
-      // 2. Thoracic Hyperkyphosis / Swayback
       if (trunkSag !== null) {
         if (trunkSag >= -6 && trunkSag <= 10) {
           addFinding("Thoracolumbar Sagittal Posture", "Normal", "ok", trunkSag.toFixed(1) + "° inclination",
@@ -324,7 +388,6 @@ import { getFirestore, doc, setDoc } from "https://www.gstatic.com/firebasejs/10
         }
       }
 
-      // 3. Genu Recurvatum (Knee Hyperextension)
       if (kneeSag !== null) {
         if (kneeSag >= -4 && kneeSag <= 6) {
           addFinding("Sagittal Knee Alignment", "Normal", "ok", kneeSag.toFixed(1) + "° knee plumb",
@@ -395,7 +458,6 @@ import { getFirestore, doc, setDoc } from "https://www.gstatic.com/firebasejs/10
       '<p class="small" style="margin-top:10px">Note: Camera screening highlights postural tendencies and is not a substitute for radiographic or hands-on clinical diagnosis.</p>';
   }
 
-  // Expose hook called by index.html during live camera frames
   window.PT_assess = {
     active: false,
     frame: function (lms, world) {
