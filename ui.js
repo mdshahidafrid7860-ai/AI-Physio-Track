@@ -1,4 +1,4 @@
-// ui.js - 5-Tab Navigation & Remove Duplicate Top Sign-Out Bar
+// ui.js - 5-Tab Navigation & Strict Profile Docking (Fixed Auto-Scroll Bug)
 (function () {
   var css = document.createElement("style");
   css.textContent =
@@ -33,7 +33,6 @@
     var profCard = document.querySelector(".pt-prof-card");
     if (!profCard) return;
 
-    // 1. Keep theme bar inside Profile card
     var themeBar = document.querySelector(".pt-theme-bar");
     if (themeBar && !profCard.contains(themeBar)) {
       var menuList = profCard.querySelector(".pt-menu-list");
@@ -41,7 +40,6 @@
       else profCard.appendChild(themeBar);
     }
 
-    // 2. Locate any auth card/bar injected by auth.js and dock it inside Profile
     Array.from(wrap.children).forEach(function (el) {
       if (el === setupCard || el === camCard || el === histCard || el === profCard) return;
       if (el.tagName === "H1" || el.classList.contains("sub")) return;
@@ -53,7 +51,6 @@
       profCard.appendChild(el);
     });
 
-    // 3. Remove duplicate Sign-Out button inside docked auth box (since #ptSignOutBtn is already in Profile)
     var profSignOut = document.getElementById("ptSignOutBtn");
     var isSignedIn = profSignOut && profSignOut.style.display !== "none";
     var dockedAuth = profCard.querySelector(".pt-docked-auth");
@@ -62,7 +59,7 @@
     }
   }
 
-  function switchTab(tab) {
+  function applyTabVisibility(tab) {
     currentTab = tab;
     syncAuthAndTheme();
 
@@ -91,7 +88,10 @@
 
     var profCard = document.querySelector(".pt-prof-card");
     if (profCard) profCard.classList.toggle("pt-tab-hide", tab !== "profile");
+  }
 
+  function switchTab(tab) {
+    applyTabVisibility(tab);
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
@@ -103,9 +103,8 @@
   window.PT_ui = { switchTab: switchTab };
 
   var obs = new MutationObserver(function () {
-    syncAuthAndTheme();
-    switchTab(currentTab);
+    applyTabVisibility(currentTab);
   });
-  obs.observe(wrap, { childList: true, subtree: true, attributes: true, attributeFilter: ["style"] });
-  setTimeout(function () { switchTab("exercise"); }, 120);
+  obs.observe(wrap, { childList: true });
+  setTimeout(function () { applyTabVisibility("exercise"); }, 120);
 })();
