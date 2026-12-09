@@ -1,15 +1,26 @@
 {
-  "name": "AI PhysioTrack",
-  "short_name": "PhysioTrack",
-  "description": "AI movement coach for rehabilitation exercises",
-  "start_url": "./",
+  "name": "AI PhysioTrack – Your Movement Coach",
+  "short_name": "AI PhysioTrack",
+  "description": "Camera-guided physiotherapy exercises, joint range of motion tracking, postural screening, and rehabilitation progress reports.",
+  "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
-  "orientation": "any",
+  "orientation": "portrait",
   "background_color": "#0a1628",
   "theme_color": "#0a1628",
+  "categories": ["health", "fitness", "medical"],
   "icons": [
-    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
-    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
   ]
 }
