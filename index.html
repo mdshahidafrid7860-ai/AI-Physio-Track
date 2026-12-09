@@ -106,10 +106,7 @@ summary{cursor:pointer;font-weight:600}
     <div id="ph" class="ph">Camera is off.<br>Tap Start Camera.</div>
   </div>
 
-  <!-- Replace this line: -->
-<div class="feedback" id="feedback"><span class="dot"></span><span lid="feedbackText">Posture feedback appears here</span></div>
-
-<div class="feedback" id="feedback"><span class="dot"></span><span id="feedbackText">Posture feedback appears here</span></div>
+  <div class="feedback" id="feedback"><span class="dot"></span><span id="feedbackText">Posture feedback appears here</span></div>
   <p id="msg">Loading AI model...</p>
 
   <div class="btns">
@@ -117,7 +114,7 @@ summary{cursor:pointer;font-weight:600}
     <button id="switchBtn" disabled>Switch Camera</button>
     <button id="stopBtn" class="stop" disabled>Stop Camera</button>
     <button id="styleBtn" class="full">View style: Wireframe</button>
-    <button id="methodBtn" class="full">Angle method: Screen (2D)</button>
+    <button id="methodBtn" class="full">Angle method: Body (3D)</button>
     <button id="calBtn" class="main full">Calibrate to my movement</button>
     <button id="calClearBtn" class="full">Use standard ranges</button>
   </div>
@@ -186,17 +183,6 @@ import { PoseLandmarker, FilesetResolver } from "https://cdn.jsdelivr.net/npm/@m
 
 // ============================================================
 // EXERCISE LIBRARY (50 exercises)
-// X(category, name, view, type, start, end, options, tip)
-//   view:  "side" = stand side-on to camera, "front" = face the camera
-//   type:  what is measured
-//     elbow = elbow angle        knee = knee angle
-//     hip   = hip angle (shoulder-hip-knee)   ankle = ankle angle
-//     arm   = arm lift angle from the body    lx = sideways trunk lean   lz = forward trunk lean
-//   start, end: value at the start and end position
-//   options: plane  "fwd" forward, "back" backward, "lat" sideways, "any" (default)
-//            back   max trunk lean allowed (degrees), leave out to switch the check off
-//            sway   true = warn about swaying   speed = speed limit (degrees per second)
-//            exp    true = approximate settings
 // ============================================================
 var LIST = [];
 function X(cat, name, view, type, start, end, o, tip) {
@@ -215,12 +201,14 @@ X("Shoulder", "Lateral raise to shoulder height", "front", "arm", 30, 85, { plan
 X("Shoulder", "Overhead reach (any direction)", "front", "arm", 30, 150, { back: 15, sway: true }, "Face the camera. Reach your straight arm up overhead, then lower it.");
 X("Shoulder", "Scaption (thumb-up raise)", "front", "arm", 30, 110, { back: 15, sway: true }, "Face the camera. Raise your arm diagonally forward and out, thumb up, then lower.");
 X("Shoulder", "Supine shoulder flexion (lying)", "side", "arm", 25, 150, { exp: true }, "Lie on your back, side-on to the camera. Lift your straight arm overhead, then lower.");
+
 // --- Elbow & arm ---
 X("Elbow & arm", "Elbow flexion (bicep curl)", "front", "elbow", 155, 50, { back: 15, sway: true }, "Face the camera, arm straight down. Bend your elbow to lift your hand, then straighten.");
 X("Elbow & arm", "Overhead triceps extension", "side", "elbow", 70, 160, { back: 15 }, "Stand side-on, elbow bent behind your head. Straighten your arm upward, then bend.");
 X("Elbow & arm", "Wall push-up", "side", "elbow", 165, 95, { back: 30 }, "Stand side-on, hands on a wall. Bend your elbows toward the wall, then push back.");
 X("Elbow & arm", "Overhead press", "front", "elbow", 80, 165, { back: 15, sway: true }, "Face the camera, hands at shoulder height. Press your arm overhead, then lower.");
 X("Elbow & arm", "Band row (elbows back)", "side", "elbow", 165, 80, { back: 20 }, "Sit or stand side-on, arms forward. Pull your elbow back, then return.");
+
 // --- Trunk & spine ---
 X("Trunk & spine", "Standing side bend", "front", "lx", 5, 22, {}, "Face the camera, feet apart. Bend sideways at the waist, then stand tall.");
 X("Trunk & spine", "Standing forward bend", "side", "lz", 8, 45, {}, "Stand side-on. Bend forward at the waist, then stand tall.");
@@ -228,6 +216,7 @@ X("Trunk & spine", "Seated forward lean", "side", "lz", 8, 35, {}, "Sit side-on 
 X("Trunk & spine", "Hip hinge (good morning)", "side", "hip", 168, 120, {}, "Stand side-on, back straight. Push your hips back and hinge forward, then stand.");
 X("Trunk & spine", "Sit-up (crunch, lying)", "side", "hip", 140, 95, { exp: true }, "Lie on your back, knees bent, side-on. Curl your trunk up, then lower.");
 X("Trunk & spine", "Glute bridge (lying)", "side", "hip", 135, 165, { exp: true }, "Lie on your back, knees bent, side-on. Lift your hips, then lower.");
+
 // --- Hip ---
 X("Hip", "Hip flexion (standing march)", "side", "hip", 172, 115, { plane: "fwd", back: 20, speed: 220 }, "Stand side-on. Lift your knee forward, then lower it.");
 X("Hip", "Seated march", "side", "hip", 100, 80, { plane: "fwd", exp: true }, "Sit tall, side-on. Lift your thigh up, then lower it.");
@@ -238,6 +227,7 @@ X("Hip", "Lying leg raise (to 90 degrees)", "side", "hip", 165, 110, { exp: true
 X("Hip", "Knee to chest (lying)", "side", "hip", 140, 70, { exp: true }, "Lie on your back, side-on. Pull your knee toward your chest, then lower.");
 X("Hip", "High knee drive", "side", "hip", 172, 95, { plane: "fwd", back: 20, speed: 300 }, "Stand side-on. Drive your knee up high, then lower.");
 X("Hip", "Straight leg swing forward", "side", "hip", 172, 140, { plane: "fwd", back: 15 }, "Stand side-on. Swing your straight leg forward, then lower.");
+
 // --- Knee ---
 X("Knee", "Seated knee extension", "side", "knee", 100, 160, {}, "Sit side-on. Straighten your knee, then bend it back.");
 X("Knee", "Standing hamstring curl", "side", "knee", 172, 95, { back: 15 }, "Stand side-on. Bend your knee to lift your heel back, then lower.");
@@ -248,6 +238,7 @@ X("Knee", "Sit-to-stand", "side", "knee", 100, 165, {}, "Sit side-on. Stand up f
 X("Knee", "Step-down", "side", "knee", 165, 110, { back: 35 }, "Stand side-on on a step. Lower the other foot toward the floor, then rise.");
 X("Knee", "Single-leg mini squat", "side", "knee", 168, 135, { back: 35 }, "Stand on one leg, side-on. Bend the knee slightly, then straighten.");
 X("Knee", "Prone knee curl (face down)", "side", "knee", 170, 90, { exp: true }, "Lie face down, side-on. Bend your knee to lift your heel, then lower.");
+
 // --- Squats & lunges ---
 X("Squats & lunges", "Squat", "side", "knee", 160, 110, { back: 55 }, "Stand side-on. Squat down, then stand tall.");
 X("Squats & lunges", "Mini squat (partial)", "side", "knee", 168, 135, { back: 45 }, "Stand side-on. Do a small, shallow squat, then stand.");
@@ -257,6 +248,7 @@ X("Squats & lunges", "Forward lunge", "side", "knee", 165, 100, { back: 30 }, "S
 X("Squats & lunges", "Split squat", "side", "knee", 165, 100, { back: 30 }, "Stand side-on in a split stance. Lower straight down, then rise.");
 X("Squats & lunges", "Lateral lunge", "front", "knee", 165, 115, { back: 40 }, "Face the camera. Step sideways and bend that knee, then return.");
 X("Squats & lunges", "Sumo squat", "front", "knee", 165, 115, { back: 35 }, "Face the camera, feet wide. Squat down, then stand.");
+
 // --- Ankle & foot ---
 X("Ankle & foot", "Calf raise", "side", "ankle", 110, 135, { back: 20, exp: true }, "Stand side-on. Rise up onto your toes, then lower.");
 X("Ankle & foot", "Single-leg calf raise", "side", "ankle", 110, 135, { back: 20, exp: true }, "Stand on one leg, side-on. Rise onto your toes, then lower.");
@@ -267,30 +259,29 @@ X("Ankle & foot", "Seated ankle dorsiflexion", "side", "ankle", 110, 85, { exp: 
 var CATS = [];
 LIST.forEach(function (e) { if (CATS.indexOf(e.cat) < 0) CATS.push(e.cat); });
 
-// Pose model: "heavy" is the most accurate. For a faster, lighter model change "heavy" to "full" in BOTH places in this line.
 var MODEL_URL = "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_heavy/float16/1/pose_landmarker_heavy.task";
-var MIN_REP_MS = 600, LOST_FRAMES = 30, MIN_VISIBLE = 0.5;
+var MIN_REP_MS = 600, LOST_FRAMES = 30, MIN_VISIBLE = 0.72;
 var SWAY_LIMIT = 0.25, EDGE = 0.02, STABLE_FRAMES = 6;
 var SETUP_FRAMES = 15;
-var SIDE_MIN_TURN = 50;
-var FRONT_MAX_TURN = 40;
+var SIDE_MIN_TURN = 62;
+var FRONT_MAX_TURN = 28;
 var STORAGE_KEY = "physiotrack:sessions", HISTORY_SHOWN = 5;
 
 // Rep counting (progress: 0 = start position, 1 = end position)
-var START_ZONE = 0.15;     // progress at or below this = at the start
-var END_ZONE = 0.85;       // a full rep must reach at least this far
-var PARTIAL_MIN = 0.5;     // movements reaching this far but not END_ZONE are "partial reps"
-var DWELL_MS = 120;        // must stay in the end zone this long (filters wobbles)
-var HOLD_FRAMES = 6;       // keep the last good angle this many frames if a joint is briefly hidden
-var MAX_REC_ROWS = 4000;   // test recording stops after this many frames
+var START_ZONE = 0.15;
+var END_ZONE = 0.85;
+var PARTIAL_MIN = 0.5;
+var DWELL_MS = 120;
+var HOLD_FRAMES = 6;
+var MAX_REC_ROWS = 4000;
 
 var MESSAGES = {
-  ok:     { text: "Correct posture",          level: "ok" },
-  back:   { text: "Keep your back straight",  level: "warn" },
+  ok:     { text: "Correct posture",           level: "ok" },
+  back:   { text: "Keep your back straight",   level: "warn" },
   plane:  { text: "Move in the right direction", level: "warn" },
-  sway:   { text: "Avoid excessive movement", level: "warn" },
-  slow:   { text: "Move slowly",              level: "warn" },
-  adjust: { text: "Adjust your position",     level: "bad" }
+  sway:   { text: "Avoid excessive movement",  level: "warn" },
+  slow:   { text: "Move slowly",               level: "warn" },
+  adjust: { text: "Adjust your position",      level: "bad" }
 };
 var PLANE_TEXT = {
   fwd: "Move it forward, in front of you",
@@ -328,15 +319,21 @@ var lastGoodAngle = null, holdFrames = 0;
 var autoSideVal = 1, autoPending = 0;
 var repLog = [], extreme = null;
 var angVal = $("angVal"), angGoal = $("angGoal");
+var faults = { back: 0, plane: 0, sway: 0, slow: 0, adjust: 0 };
+var repStartMs = 0;
+var baselineOffset = 0, setupAngles = [];
 
-// Angle method: "2d" = angle you see on the screen, "3d" = angle in the body model
-var angleMethod = "2d";
-try { if (localStorage.getItem("physiotrack:method") === "3d") angleMethod = "3d"; } catch (e) {}
+// Default to Body (3D) metric world landmarks for higher goniometric accuracy
+var angleMethod = "3d";
+try {
+  var savedMethod = localStorage.getItem("physiotrack:method");
+  if (savedMethod === "2d" || savedMethod === "3d") angleMethod = savedMethod;
+} catch (e) {}
 
 function curEx() { return LIST[parseInt(exerciseSel.value, 10)]; }
 function sideNum() { return sideSel.value === "auto" ? autoSideVal : parseInt(sideSel.value, 10); }
 
-// ---------- One Euro filter: removes jitter without adding lag ----------
+// ---------- One Euro filter ----------
 function OneEuro(minCut, beta, dCut) { this.minCut = minCut; this.beta = beta; this.dCut = dCut; this.reset(); }
 OneEuro.prototype.reset = function () { this.x = null; this.dx = 0; this.t = null; };
 OneEuro.prototype.alpha = function (cut, dt) { var tau = 1 / (2 * Math.PI * cut); return 1 / (1 + tau / dt); };
@@ -350,9 +347,8 @@ OneEuro.prototype.filter = function (v, t) {
   this.x += this.alpha(cut, dt) * (v - this.x);
   return this.x;
 };
-var angleFilter = new OneEuro(4, 0.05, 1.0);   // light, because each landmark is already smoothed
+var angleFilter = new OneEuro(4, 0.05, 1.0);
 
-// Smooth every body point (3D, in metres) before any 3D angle is measured
 var wfilters = {};
 function smoothWorld(world) {
   var out = world.slice(), t = performance.now();
@@ -365,7 +361,6 @@ function smoothWorld(world) {
   return out;
 }
 
-// Smooth the on-screen points too (used for drawing and for the 2D angle)
 var imgFilters = {};
 function smoothImg(lms) {
   var out = lms.slice(), t = performance.now();
@@ -388,7 +383,7 @@ function explain(err) {
   return "Camera error: " + err.name + " - " + err.message;
 }
 
-// ---------- Load the AI model ----------
+// ---------- Load AI model ----------
 async function loadModel() {
   try {
     var fileset = await FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm");
@@ -412,7 +407,7 @@ async function loadModel() {
   }
 }
 
-// ---------- Maths ----------
+// ---------- Biomechanical Maths ----------
 function seen(p) { return p && (p.visibility === undefined || p.visibility >= MIN_VISIBLE); }
 
 function angle3D(a, b, c) {
@@ -423,7 +418,14 @@ function angle3D(a, b, c) {
   return Math.acos(Math.max(-1, Math.min(1, cos))) * 180 / Math.PI;
 }
 
-// Angle you see on the screen (measured in real pixels, so it is not stretched)
+function angleFromVertical(a, b) {
+  var vx = b.x - a.x, vy = b.y - a.y, vz = b.z - a.z;
+  var m = Math.hypot(vx, vy, vz);
+  if (m === 0) return null;
+  var cos = vy / m;
+  return Math.acos(Math.max(-1, Math.min(1, cos))) * 180 / Math.PI;
+}
+
 function angle2D(a, b, c) {
   var w = canvas.width, h = canvas.height;
   var v1x = (a.x - b.x) * w, v1y = (a.y - b.y) * h, v2x = (c.x - b.x) * w, v2y = (c.y - b.y) * h;
@@ -444,7 +446,7 @@ function vdot(a, b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
 function vcross(a, b) { return { x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x }; }
 function vunit(a) { var m = Math.hypot(a.x, a.y, a.z) || 1; return { x: a.x / m, y: a.y / m, z: a.z / m }; }
 
-function bodyTurn(world) {   // 0 = facing the camera, 90 = side-on
+function bodyTurn(world) {
   var dx = world[11].x - world[12].x, dz = world[11].z - world[12].z;
   return Math.atan2(Math.abs(dz), Math.abs(dx)) * 180 / Math.PI;
 }
@@ -466,7 +468,6 @@ function trunk(lms, world) {
   };
 }
 
-// Landmarks used by each measurement type (s = 0 left, 1 right). The MIDDLE one is the joint.
 function triple(type, s) {
   var S = 11 + s, E = 13 + s, W = 15 + s, H = 23 + s, K = 25 + s, A = 27 + s, F = 31 + s;
   if (type === "elbow") return [S, E, W];
@@ -474,20 +475,24 @@ function triple(type, s) {
   if (type === "hip") return [S, H, K];
   if (type === "ankle") return [K, A, F];
   if (type === "arm") return [H, S, E];
-  return [S, H];   // lx, lz
+  return [S, H];
 }
 
-// 3D angle (body model)
 function measureRaw(ex, lms, world) {
   if (ex.type === "lx" || ex.type === "lz") {
     var t = trunk(lms, world);
     return t ? (ex.type === "lx" ? t.lx : t.lz) : null;
   }
-  var tr = triple(ex.type, sideNum());
+  var s = sideNum();
+  if (ex.type === "arm") {
+    var S = 11 + s, E = 13 + s;
+    if (!seen(lms[S]) || !seen(lms[E])) return null;
+    return angleFromVertical(world[S], world[E]);
+  }
+  var tr = triple(ex.type, s);
   return angle3D(world[tr[0]], world[tr[1]], world[tr[2]]);
 }
 
-// 2D angle (what you see on the screen)
 function measure2D(ex, ilms) {
   if (ex.type === "lx" || ex.type === "lz") {
     var sh = [11, 12].filter(function (i) { return seen(ilms[i]); });
@@ -505,7 +510,7 @@ function nearEdge(lms, idx) {
   return idx.some(function (i) { var p = lms[i]; return p.x < EDGE || p.x > 1 - EDGE || p.y < EDGE || p.y > 1 - EDGE; });
 }
 
-// ---------- Auto side: pick the side of the body the camera sees best ----------
+// ---------- Auto side ----------
 function sideScore(lms, s) {
   var t = triple(curEx().type, s), sum = 0;
   t.forEach(function (i) { sum += (lms[i].visibility || 0); });
@@ -524,7 +529,7 @@ function updateAutoSide(lms) {
   } else autoPending = 0;
 }
 
-// ---------- Direction of movement (forward / backward / sideways) ----------
+// ---------- Direction of movement ----------
 function planeComp(world, from, to) {
   var sM = mid([world[11], world[12]]), hM = mid([world[23], world[24]]);
   var d = vunit(vsub(hM, sM));
@@ -562,7 +567,7 @@ function computePlane(world) {
   planeBad = !planeOK(ex.plane, c);
 }
 
-// ---------- Setup check (before counting starts) ----------
+// ---------- Setup check ----------
 function checkSetup(lms, world) {
   var ex = curEx(), side = sideNum();
   var need = triple(ex.type, side).concat([11 + side, 23 + side]);
@@ -618,7 +623,10 @@ function showFeedback(key) {
   var m = MESSAGES[shownKey];
   setFeedback(shownKey === "plane" ? PLANE_TEXT[curEx().plane] : m.text, m.level);
   postureStat.textContent = shownKey === "ok" ? "Good" : "Check";
-  if (moving && shownKey !== "ok") badThisRep = true;
+  if (moving && shownKey !== "ok") {
+    badThisRep = true;
+    if (faults[shownKey] !== undefined) faults[shownKey]++;
+  }
 }
 
 function clearPosture() {
@@ -690,9 +698,33 @@ function renderHistory() {
 }
 function saveSession() {
   if (reps === 0) { say("Nothing to save yet. Complete at least one rep.", "error"); return; }
+  var rg = getRange(curEx()), lower = rg.start > rg.end;
+  var angles = repLog.map(function (r) { return r.angle; });
+  var peakAngle = angles.length
+    ? (lower ? Math.min.apply(null, angles) : Math.max.apply(null, angles))
+    : avgAngle();
+  var times = repLog.map(function (r) { return r.sec; }).filter(function (x) { return x !== null; });
+  var avgTempo = times.length ? Math.round((times.reduce(function (a, b) { return a + b; }, 0) / times.length) * 10) / 10 : null;
+
   var list = loadSessions();
-  list.push({ date: new Date().toISOString(), exercise: curEx().name, side: sideName(),
-    reps: reps, goal: targetReps(), cleanReps: cleanReps, form: Math.round(cleanReps / reps * 100) + "%", ms: totalMs(), avgAngle: avgAngle(), repAngles: repLog.map(function (r) { return r.angle; }) });
+  list.push({
+    date: new Date().toISOString(),
+    exercise: curEx().name,
+    category: curEx().cat,
+    side: sideName(),
+    reps: reps,
+    goal: targetReps(),
+    cleanReps: cleanReps,
+    partials: partials,
+    form: Math.round(cleanReps / reps * 100) + "%",
+    ms: totalMs(),
+    avgAngle: avgAngle(),
+    peakAngle: peakAngle,
+    targetAngle: rg.end,
+    avgTempoSec: avgTempo,
+    faults: Object.assign({}, faults),
+    repAngles: angles
+  });
   if (storeSessions(list)) { window.dispatchEvent(new Event("physiotrack:saved")); say("Session saved: " + reps + " reps.", "ok"); resetCounter(); renderHistory(); }
   else say("Could not save. Your browser may be blocking storage (private mode?).", "error");
 }
@@ -701,11 +733,23 @@ function clearHistory() {
   storeSessions([]); renderHistory(); say("History cleared.");
 }
 
-// ---------- Personal calibration (kept separately for each angle method) ----------
+// ---------- Personal calibration & automatic baseline zeroing ----------
 var CAL_PREFIX = "physiotrack:cal:";
 var calMin = 0, calMax = 0, calEnd = 0, calCount = 0;
 
 function calKey() { return CAL_PREFIX + curEx().name + ":" + sideNum() + ":" + angleMethod; }
+
+function lockBaseline() {
+  if (setupAngles.length >= 5) {
+    setupAngles.sort(function (a, b) { return a - b; });
+    var medianStart = setupAngles[Math.floor(setupAngles.length / 2)];
+    var diff = medianStart - curEx().start;
+    baselineOffset = Math.max(-15, Math.min(15, diff));
+  } else {
+    baselineOffset = 0;
+  }
+  setupAngles = [];
+}
 
 function getRange(ex) {
   try {
@@ -715,7 +759,7 @@ function getRange(ex) {
       if (typeof c.start === "number" && typeof c.end === "number") return { start: c.start, end: c.end, custom: true };
     }
   } catch (e) {}
-  return { start: ex.start, end: ex.end, custom: false };
+  return { start: ex.start + baselineOffset, end: ex.end + baselineOffset, custom: false };
 }
 
 function startCalibration() {
@@ -776,13 +820,14 @@ function renderReps() {
 // ---------- Repetition counter ----------
 function progressOf(angle) {
   var rg = getRange(curEx()), d = rg.end - rg.start;
-  return Math.abs(d) < 5 ? 0 : (angle - rg.start) / d;   // 0 = start, 1 = end
+  return Math.abs(d) < 5 ? 0 : (angle - rg.start) / d;
 }
 
 function resetCounter() {
   reps = 0; cleanReps = 0; partials = 0; lastReach = 0; state = "setup"; setupCount = 0; lastRepTime = 0; lostFrames = 0;
   repLog = []; extreme = null; renderReps(); angVal.textContent = "--"; angGoal.textContent = "";
-  peak = 0; holdSince = 0;
+  peak = 0; holdSince = 0; faults = { back: 0, plane: 0, sway: 0, slow: 0, adjust: 0 }; repStartMs = 0;
+  baselineOffset = 0; setupAngles = [];
   moving = false; badThisRep = false; goalShown = false; planeBad = false;
   angleFilter.reset(); speedSamples = []; swaySamples = []; lastGoodAngle = null; holdFrames = 0;
   elapsedBefore = 0; runStart = running ? Date.now() : 0;
@@ -805,14 +850,23 @@ function updateCounter(angle) {
   angVal.textContent = Math.round(angle) + "\u00B0";
   angVal.style.color = p >= END_ZONE ? "#2dd4bf" : "#ffffff";
   angGoal.textContent = "target " + Math.round(rgNow.end) + "\u00B0";
-  if (p <= START_ZONE && state !== "atEnd") extreme = null;
-  else if (p > START_ZONE) extreme = (extreme === null) ? angle : (lowerEnd ? Math.min(extreme, angle) : Math.max(extreme, angle));
+
+  var currentSpeed = speedSamples.length >= 2
+    ? Math.abs(angle - speedSamples[0].a) / Math.max(0.05, (now - speedSamples[0].t) / 1000)
+    : 0;
+
+  if (p <= START_ZONE && state !== "atEnd") {
+    extreme = null;
+  } else if (p > START_ZONE && currentSpeed < 35) {
+    extreme = (extreme === null) ? angle : (lowerEnd ? Math.min(extreme, angle) : Math.max(extreme, angle));
+  }
+
   progNow.textContent = Math.round(p * 100) + "%";
   var atStart = p <= START_ZONE, inEnd = p >= END_ZONE;
   moving = !atStart;
 
   if (state === "waitStart") {
-    if (atStart) { state = "atStart"; peak = 0; }
+    if (atStart) { state = "atStart"; peak = 0; repStartMs = now; }
   } else if (state === "atStart") {
     if (!atStart) peak = Math.max(peak, p);
     if (inEnd && !planeBad) {
@@ -825,7 +879,7 @@ function updateCounter(angle) {
         say("Partial rep (" + Math.round(peak * 100) + "% of your range). Go a little further.", "error");
         updateDashboard();
       }
-      peak = 0;
+      peak = 0; repStartMs = now;
     }
   } else if (state === "atEnd") {
     peak = Math.max(peak, p);
@@ -833,7 +887,9 @@ function updateCounter(angle) {
       if (now - lastRepTime >= MIN_REP_MS) {
         reps++;
         if (!badThisRep) cleanReps++;
-        repLog.push({ n: reps, angle: Math.round(extreme !== null ? extreme : angle), reach: Math.min(150, Math.round(peak * 100)), clean: !badThisRep });
+        var repSec = repStartMs ? Math.round(((now - repStartMs) / 1000) * 10) / 10 : null;
+        repStartMs = now;
+        repLog.push({ n: reps, angle: Math.round(extreme !== null ? extreme : angle), reach: Math.min(150, Math.round(peak * 100)), clean: !badThisRep, sec: repSec });
         extreme = null; renderReps();
         lastRepTime = now;
         lastReach = Math.round(Math.min(peak, 1.5) * 100);
@@ -943,7 +999,6 @@ function drawSimple(lms) {
   }
 }
 
-// Wireframe view (white stick figure with vertebrae)
 function drawWire(lms) {
   var w = canvas.width, h = canvas.height;
   function P(i) { var p = lms[i]; return { x: p.x * w, y: p.y * h, ok: seen(p) }; }
@@ -1040,7 +1095,7 @@ $("styleBtn").addEventListener("click", function () {
 function drawText(x, y, text, size, col) {
   ctx.save();
   ctx.translate(x, y);
-  if (facing === "user") ctx.scale(-1, 1);          // the front camera view is mirrored, so flip the text back
+  if (facing === "user") ctx.scale(-1, 1);
   ctx.font = "700 " + size + "px system-ui, sans-serif";
   ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.lineJoin = "round";
   ctx.lineWidth = size / 3; ctx.strokeStyle = "#0a1628";
@@ -1054,7 +1109,7 @@ function drawAngleLabel(ilms, angle, p) {
   var col = p >= END_ZONE ? "#2dd4bf" : "#ffffff";
   var size = Math.max(18, Math.round(w / 26));
 
-  if (ex.type === "lx" || ex.type === "lz") {      // trunk lean: label beside the middle of the trunk
+  if (ex.type === "lx" || ex.type === "lz") {
     var sh = [11, 12].filter(function (i) { return seen(ilms[i]); });
     var hp = [23, 24].filter(function (i) { return seen(ilms[i]); });
     if (!sh.length || !hp.length) return;
@@ -1097,17 +1152,17 @@ function showResult(result) {
     recAdd(null, null, null, null);
     if (state === "calibrating") { calibrateStep(null); return; }
     updateCounter(null);
-    if (state === "setup") { setupCount = 0; setFeedback("Step into the camera view", "bad"); }
+    if (state === "setup") { setupCount = 0; setupAngles = []; setFeedback("Step into the camera view", "bad"); }
     else showFeedback("adjust");
     return;
   }
   bodyStatus.textContent = "Yes"; bodyStatus.className = "good";
 
-  var fl = smoothImg(lms);          // steadied on-screen points (drawing and 2D angle)
+  var fl = smoothImg(lms);
   drawSkeleton(fl);
-var fw = smoothWorld(world);
+  var fw = smoothWorld(world);
   if (window.PT_assess && window.PT_assess.active) { window.PT_assess.frame(typeof fl !== "undefined" ? fl : lms, fw); return; }
-     // steadied 3D points (3D angle)
+
   updateAutoSide(lms);
 
   if (state === "setup") {
@@ -1115,24 +1170,28 @@ var fw = smoothWorld(world);
     if (s.ok) {
       setupCount++;
       setFeedback(s.text, "ok");
+      var curSetupSm = angleMethod === "2d" ? measure2D(curEx(), fl) : measureRaw(curEx(), lms, fw);
+      if (curSetupSm !== null) setupAngles.push(curSetupSm);
       if (setupCount >= SETUP_FRAMES) {
+        lockBaseline();
+        showTip();
         state = "waitStart"; setupCount = 0; lostFrames = 0; angleFilter.reset(); clearPosture();
         say("Setup complete. Get into the start position.", "ok");
       }
-    } else { setupCount = 0; setFeedback(s.text, "warn"); }
+    } else { setupCount = 0; setupAngles = []; setFeedback(s.text, "warn"); }
     phaseEl.textContent = "Setting up your position";
     return;
   }
 
   var ex = curEx(), angle = null, raw = null, a2 = null, a3 = null;
   if (allSeen(fl, triple(ex.type, sideNum()))) {
-    a2 = measure2D(ex, lms);                  // unsmoothed values, shown for comparison
+    a2 = measure2D(ex, lms);
     a3 = measureRaw(ex, lms, world);
     raw = angleMethod === "2d" ? a2 : a3;
     var sm = angleMethod === "2d" ? measure2D(ex, fl) : measureRaw(ex, lms, fw);
     if (sm !== null) { angle = angleFilter.filter(sm, performance.now()); lastGoodAngle = angle; holdFrames = 0; }
   } else if (lastGoodAngle !== null && holdFrames < HOLD_FRAMES) {
-    holdFrames++; angle = lastGoodAngle;           // brief gap: keep the last good value
+    holdFrames++; angle = lastGoodAngle;
   } else { angleFilter.reset(); speedSamples = []; lastGoodAngle = null; }
 
   a2Now.textContent = a2 === null ? "-" : Math.round(a2) + "\u00B0";
@@ -1196,7 +1255,7 @@ async function startCamera() {
     ph.style.display = "none";
     startBtn.disabled = true; stopBtn.disabled = false; switchBtn.disabled = false;
     say(poseLandmarker ? "Camera on. Follow the setup message below the video." : "Camera on. AI model still loading...", "ok");
-    state = "setup"; setupCount = 0; moving = false; badThisRep = false; lostFrames = 0; planeBad = false;
+    state = "setup"; setupCount = 0; setupAngles = []; baselineOffset = 0; moving = false; badThisRep = false; lostFrames = 0; planeBad = false;
     peak = 0; holdSince = 0; lastGoodAngle = null; holdFrames = 0; wfilters = {}; imgFilters = {}; extreme = null;
     angleFilter.reset(); clearPosture();
     running = true; runStart = Date.now();
@@ -1209,7 +1268,6 @@ function stopCamera() { stopRecording(); stopStream(); resetUI(); say("Camera st
 function switchCamera() { facing = facing === "user" ? "environment" : "user"; startCamera(); }
 
 // ---------- Demonstration videos ----------
-// You can list videos here: "Exercise name": "YouTube link or video file name"
 var VIDEOS = {
   // "Squat": "https://www.youtube.com/watch?v=XXXXXXXXXXX",
   // "Wall squat": "videos/wall-squat.mp4"
@@ -1341,13 +1399,13 @@ renderHistory();
 loadModel();
 </script>
 <script type="module" src="assess.js"></script>
-  <script type="module" src="assess.js"></script>
-<script type="module" src="posture.js"></script>
-<script type="module" src="auth.js"></script>
 <script type="module" src="auth.js"></script>
 <script type="module" src="programs.js"></script>
+<script type="module" src="physio-report.js"></script>
+<script type="module" src="cloud-videos.js"></script>
 <script src="i18n.js"></script>
 <script src="voice.js"></script>
-<script type="module" src="cloud-videos.js"></script>
+<script src="ui.js"></script>
+<script src="safety-flow.js"></script>
 </body>
 </html>
