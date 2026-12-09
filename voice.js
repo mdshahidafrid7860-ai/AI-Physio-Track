@@ -1,4 +1,4 @@
-// voice.js - Real-time Spoken Alignment & Posture Coach for AI PhysioTrack
+// voice.js - Real-time Spoken Alignment & Posture Coach (English, Hindi, Urdu) for AI PhysioTrack
 (function () {
   if (!("speechSynthesis" in window)) return;
 
@@ -14,6 +14,7 @@
 
   // Phrases that should be spoken aloud during alignment, calibration, and exercise
   var SPEAKABLE_PATTERNS = [
+    // English
     /step into/i,
     /step back/i,
     /turn side/i,
@@ -33,7 +34,8 @@
     /set complete/i,
     /assessment complete/i,
     /calibrating/i,
-    // Hindi equivalents (if i18n.js is active)
+
+    // Hindi
     /कैमरे के सामने/,
     /पीछे हटें/,
     /करवट/,
@@ -41,7 +43,17 @@
     /पोज़िशन सही/,
     /सेटअप पूरा/,
     /पीठ सीधी/,
-    /धीरे-धीरे/
+    /धीरे-धीरे/,
+
+    // Urdu
+    /کیمرے کے سامنے/,
+    /پیچھے ہٹیں/,
+    /کروٹ/,
+    /منہ کر کے/,
+    /پوزیشن درست/,
+    /سیٹ اپ مکمل/,
+    /کمر سیدھی/,
+    /آہستہ آہستہ/
   ];
 
   function shouldSpeak(text) {
@@ -49,9 +61,28 @@
     return SPEAKABLE_PATTERNS.some(function (rx) { return rx.test(text); });
   }
 
+  function getLocale() {
+    var lang = document.documentElement.lang || "en";
+    if (lang === "hi") return "hi-IN";
+    if (lang === "ur") return "ur-IN";
+    return "en-IN";
+  }
+
+  function pickVoice(locale) {
+    var voices = window.speechSynthesis.getVoices() || [];
+    if (!voices.length) return null;
+    // Exact locale match (e.g., ur-IN, hi-IN, en-IN)
+    var exact = voices.find(function (v) { return v.lang && v.lang.toLowerCase() === locale.toLowerCase(); });
+    if (exact) return exact;
+    // Language prefix fallback (e.g., ur-PK for ur-IN)
+    var prefix = locale.split("-")[0].toLowerCase();
+    return voices.find(function (v) { return v.lang && v.lang.toLowerCase().indexOf(prefix) === 0; }) || null;
+  }
+
   function speak(text, force) {
     if (!enabled || !text) return;
-    var clean = text.replace(/\(.*?\)/g, "").trim(); // Strip parenthetical degree numbers for smoother speech
+    // Strip parenthetical English/degree notes so speech sounds natural
+    var clean = text.replace(/\(.*?\)/g, "").trim();
     if (!clean) return;
 
     var now = Date.now();
@@ -62,10 +93,12 @@
       window.speechSynthesis.cancel();
     }
 
+    var locale = getLocale();
     var utter = new SpeechSynthesisUtterance(clean);
-    var lang = document.documentElement.lang || "en";
-    utter.lang = lang === "hi" ? "hi-IN" : "en-IN";
-    utter.rate = 0.96;  // Slightly slower for clear patient comprehension
+    utter.lang = locale;
+    var matchedVoice = pickVoice(locale);
+    if (matchedVoice) utter.voice = matchedVoice;
+    utter.rate = 0.95; // Slightly slower for clear patient comprehension
     utter.pitch = 1.0;
 
     lastSpoken = clean;
@@ -73,7 +106,14 @@
     window.speechSynthesis.speak(utter);
   }
 
-  // Add a Voice On/Off toggle button right next to View style / Start Camera
+  function toggleLabel() {
+    var lang = document.documentElement.lang || "en";
+    if (lang === "hi") return enabled ? "आवाज़ निर्देश: चालू" : "आवाज़ निर्देश: बंद";
+    if (lang === "ur") return enabled ? "آواز کی رہنمائی: آن" : "آواز کی رہنمائی: آف";
+    return enabled ? "Voice guide: On" : "Voice guide: Off";
+  }
+
+  // Add a Voice On/Off toggle button inside the controls grid
   function injectVoiceButton() {
     var styleBtn = document.getElementById("styleBtn");
     if (!styleBtn || !styleBtn.parentNode) return;
@@ -81,20 +121,31 @@
     var btn = document.createElement("button");
     btn.id = "voiceBtn";
     btn.className = "full";
-    btn.textContent = enabled ? "Voice guide: On" : "Voice guide: Off";
+    btn.textContent = toggleLabel();
 
     btn.addEventListener("click", function () {
       enabled = !enabled;
       try { localStorage.setItem(STORAGE_KEY, enabled ? "on" : "off"); } catch (e) {}
-      btn.textContent = enabled ? "Voice guide: On" : "Voice guide: Off";
+      btn.textContent = toggleLabel();
+
       if (!enabled) {
         window.speechSynthesis.cancel();
       } else {
-        speak(document.documentElement.lang === "hi" ? "आवाज़ निर्देश चालू है" : "Voice guidance enabled", true);
+        var lang = document.documentElement.lang || "en";
+        var msg = lang === "hi"
+          ? "आवाज़ निर्देश चालू है"
+          : (lang === "ur" ? "آواز کی رہنمائی آن ہے" : "Voice guidance enabled");
+        speak(msg, true);
       }
     });
 
     styleBtn.parentNode.insertBefore(btn, styleBtn.nextSibling);
+
+    // Keep button label synced if the user switches language later
+    var langObs = new MutationObserver(function () {
+      btn.textContent = toggleLabel();
+    });
+    langObs.observe(document.documentElement, { attributes: true, attributeFilter: ["lang"] });
   }
 
   // Unlock mobile audio synthesis when user taps Start Camera or Posture Scan
@@ -111,7 +162,7 @@
     }
   });
 
-  // Watch #feedbackText, #msg, and #ptAssessPrompt for alignment changes
+  // Watch #feedbackText, #msg, and #ptAssessPrompt for live alignment changes
   function watchElement(id) {
     var el = document.getElementById(id);
     if (!el) return;
@@ -122,12 +173,16 @@
     obs.observe(el, { childList: true, subtree: true, characterData: true });
   }
 
+  // Preload browser speech voices
+  if (window.speechSynthesis.onvoiceschanged !== undefined) {
+    window.speechSynthesis.onvoiceschanged = function () { window.speechSynthesis.getVoices(); };
+  }
+
   injectVoiceButton();
   watchElement("feedbackText");
   watchElement("msg");
-  // Also watch posture assessment prompt if added dynamically
   setTimeout(function () { watchElement("ptAssessPrompt"); }, 500);
 
-  // Expose manual trigger if needed
+  // Expose manual trigger if needed by other modules
   window.PT_voice = { speak: speak };
 })();
