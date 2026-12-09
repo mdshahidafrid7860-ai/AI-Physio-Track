@@ -1161,6 +1161,9 @@ function showResult(result) {
   var fl = smoothImg(lms);
   drawSkeleton(fl);
   var fw = smoothWorld(world);
+  if (window.PT_accuracy && window.PT_accuracy.gravityAlignPoint) {
+  fw = fw.map(window.PT_accuracy.gravityAlignPoint);
+}
   if (window.PT_assess && window.PT_assess.active) { window.PT_assess.frame(typeof fl !== "undefined" ? fl : lms, fw); return; }
 
   updateAutoSide(lms);
