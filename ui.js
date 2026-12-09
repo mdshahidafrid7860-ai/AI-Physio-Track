@@ -1,4 +1,4 @@
-// ui.js - 5-Tab Navigation & Strict Profile Docking for Theme + Auth/Sign-Out
+// ui.js - 5-Tab Navigation & Remove Duplicate Top Sign-Out Bar
 (function () {
   var css = document.createElement("style");
   css.textContent =
@@ -13,7 +13,6 @@
   var wrap = document.querySelector(".wrap");
   if (!wrap) return;
 
-  // Capture the 3 core cards from index.html BEFORE dynamic modules inject anything
   var setupCard = document.getElementById("category") ? document.getElementById("category").closest(".card") : null;
   var camCard = document.getElementById("cam") ? document.getElementById("cam").closest(".card") : null;
   var histCard = document.getElementById("hist") ? document.getElementById("hist").closest(".card") : null;
@@ -30,12 +29,11 @@
 
   var currentTab = "exercise";
 
-  // Physically move any auth/sign-out box and theme bar inside .pt-prof-card so they NEVER appear at top of other tabs
-  function adoptProfileControls() {
+  function syncAuthAndTheme() {
     var profCard = document.querySelector(".pt-prof-card");
     if (!profCard) return;
 
-    // 1. Move theme bar inside profCard if it exists anywhere outside
+    // 1. Keep theme bar inside Profile card
     var themeBar = document.querySelector(".pt-theme-bar");
     if (themeBar && !profCard.contains(themeBar)) {
       var menuList = profCard.querySelector(".pt-menu-list");
@@ -43,7 +41,7 @@
       else profCard.appendChild(themeBar);
     }
 
-    // 2. Find any auth/sign-in/sign-out card injected by auth.js at top of .wrap and dock it inside profCard
+    // 2. Locate any auth card/bar injected by auth.js and dock it inside Profile
     Array.from(wrap.children).forEach(function (el) {
       if (el === setupCard || el === camCard || el === histCard || el === profCard) return;
       if (el.tagName === "H1" || el.classList.contains("sub")) return;
@@ -51,37 +49,38 @@
           el.classList.contains("pt-assess-card") || el.classList.contains("pt-rep-card") ||
           el.classList.contains("pt-chart-card") || el.classList.contains("pt-clinic-card")) return;
 
-      // Any other injected card/bar (like auth.js login/logout box) belongs strictly in Profile
-      if (el.classList.contains("card") || el.id.toLowerCase().indexOf("auth") !== -1 || el.className.toLowerCase().indexOf("auth") !== -1) {
-        el.classList.add("pt-docked-auth");
-        profCard.appendChild(el);
-      }
+      el.classList.add("pt-docked-auth");
+      profCard.appendChild(el);
     });
+
+    // 3. Remove duplicate Sign-Out button inside docked auth box (since #ptSignOutBtn is already in Profile)
+    var profSignOut = document.getElementById("ptSignOutBtn");
+    var isSignedIn = profSignOut && profSignOut.style.display !== "none";
+    var dockedAuth = profCard.querySelector(".pt-docked-auth");
+    if (dockedAuth) {
+      dockedAuth.style.display = isSignedIn ? "none" : "block";
+    }
   }
 
   function switchTab(tab) {
     currentTab = tab;
-    adoptProfileControls();
+    syncAuthAndTheme();
 
     nav.querySelectorAll("button").forEach(function (b) {
       b.classList.toggle("active", b.getAttribute("data-tab") === tab);
     });
 
-    // 1. Exercise tab
     if (setupCard) setupCard.classList.toggle("pt-tab-hide", tab !== "exercise");
     if (camCard) camCard.classList.toggle("pt-tab-hide", tab !== "exercise" && tab !== "posture");
 
-    // 2. Program tab
     var progCard = document.querySelector(".pt-prog-card");
     var streakCard = document.querySelector(".pt-streak-card");
     if (progCard) progCard.classList.toggle("pt-tab-hide", tab !== "program");
     if (streakCard) streakCard.classList.toggle("pt-tab-hide", tab !== "program");
 
-    // 3. Posture tab
     var assessCard = document.querySelector(".pt-assess-card");
     if (assessCard) assessCard.classList.toggle("pt-tab-hide", tab !== "posture");
 
-    // 4. History tab
     if (histCard) histCard.classList.toggle("pt-tab-hide", tab !== "history");
     var repCard = document.querySelector(".pt-rep-card");
     var chartCard = document.querySelector(".pt-chart-card");
@@ -90,7 +89,6 @@
     if (chartCard) chartCard.classList.toggle("pt-tab-hide", tab !== "history");
     if (clinicCard) clinicCard.classList.toggle("pt-tab-hide", tab !== "history");
 
-    // 5. Profile tab (contains Profile details, Theme switcher, Sign In / Sign Out, Terms, About, Contact)
     var profCard = document.querySelector(".pt-prof-card");
     if (profCard) profCard.classList.toggle("pt-tab-hide", tab !== "profile");
 
@@ -104,7 +102,10 @@
 
   window.PT_ui = { switchTab: switchTab };
 
-  var obs = new MutationObserver(function () { switchTab(currentTab); });
-  obs.observe(wrap, { childList: true });
-  setTimeout(function () { switchTab("exercise"); }, 100);
+  var obs = new MutationObserver(function () {
+    syncAuthAndTheme();
+    switchTab(currentTab);
+  });
+  obs.observe(wrap, { childList: true, subtree: true, attributes: true, attributeFilter: ["style"] });
+  setTimeout(function () { switchTab("exercise"); }, 120);
 })();
