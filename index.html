@@ -82,6 +82,7 @@
     .subcard{margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
     .subcard h3{margin:0 0 4px;font-size:1rem;color:var(--teal)}
     .kvgrid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+    .disclaimer-bar{text-align:center;font-size:.78rem;color:var(--muted);margin-top:14px;line-height:1.4}
     @media (max-width:480px){.grid,.btns,.tech,.kvgrid{grid-template-columns:1fr}}
   </style>
 </head>
@@ -194,6 +195,10 @@
     </div>
     <ul id="hist"></ul>
   </div>
+
+  <p class="disclaimer-bar">
+    AI PhysioTrack is an educational exercise &amp; movement guidance tool, not a medical device. Stop immediately if you feel sharp pain, dizziness, or numbness.
+  </p>
 </div>
 
 <script type="module">
@@ -267,7 +272,6 @@
     { cat:"Balance & Mobility", name:"Step-back reach overhead", view:"side", type:"shoulder", start:25, end:145, dir:"up", tip:"Step one foot back side-on while raising your arm smoothly overhead." }
   ];
 
-  // Tuned accuracy constants (42° oblique view allows cleaner 3D tracking without limb self-occlusion)
   var VIS_MIN = 0.65;
   var HOLD_FRAMES = 6;
   var FRONT_MAX_TURN = 38;
@@ -376,7 +380,6 @@
     if(!keepStatus) statusMsg("");
   }
 
-  // Geometry helpers
   function seen(p){ return p && (p.visibility === undefined || p.visibility >= VIS_MIN); }
   function deg3(a, b, c){
     var v1 = [a.x - b.x, a.y - b.y, (a.z||0) - (b.z||0)];
@@ -814,7 +817,6 @@
     }).join("");
   }
 
-  // Events
   categorySel.addEventListener("change", function(){ populateExercises(categorySel.value); });
   exerciseSel.addEventListener("change", onExerciseChange);
   sideSel.addEventListener("change", onExerciseChange);
@@ -910,7 +912,7 @@
   renderHistory();
 </script>
 
-<!-- Modular Clinical, Assessment, UI, Audio & Patient-Care Modules -->
+<!-- Complete Modular Suite in Exact Dependency Order -->
 <script type="module" src="assess.js"></script>
 <script type="module" src="assess-pro.js"></script>
 <script type="module" src="auth.js"></script>
