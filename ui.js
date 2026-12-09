@@ -231,3 +231,5 @@
 })();
 var streakCard = document.querySelector(".pt-streak-card");
 if (streakCard) streakCard.classList.toggle("pt-tab-hide", tab !== "program");
+var clinicCard = document.querySelector(".pt-clinic-card");
+if (clinicCard) clinicCard.classList.toggle("pt-tab-hide", tab !== "history");
