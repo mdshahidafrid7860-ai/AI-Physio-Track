@@ -37,7 +37,6 @@
 
     // Exercise tab
     if (setupCard) setupCard.classList.toggle("pt-tab-hide", tab !== "exercise");
-    // Camera card stays visible on Exercise AND Posture tabs (since Posture scan uses the camera)
     if (camCard) camCard.classList.toggle("pt-tab-hide", tab !== "exercise" && tab !== "posture");
 
     // Program tab
@@ -59,11 +58,24 @@
     if (chartCard) chartCard.classList.toggle("pt-tab-hide", tab !== "history");
     if (clinicCard) clinicCard.classList.toggle("pt-tab-hide", tab !== "history");
 
-    // Profile tab (Profile details + Sign In / Sign Out card)
+    // Profile tab (Profile card + Theme Switcher + Sign In / Sign Out box)
     var profCard = document.querySelector(".pt-prof-card");
-    var authCard = document.querySelector(".pt-auth-card");
+    var themeBar = document.querySelector(".pt-theme-bar");
+    var authCard = document.querySelector(".pt-auth-card, #authCard, .auth-card");
     if (profCard) profCard.classList.toggle("pt-tab-hide", tab !== "profile");
+    if (themeBar) themeBar.classList.toggle("pt-tab-hide", tab !== "profile");
     if (authCard) authCard.classList.toggle("pt-tab-hide", tab !== "profile");
+
+    // Also hide any standalone sign-out bar injected by auth.js unless inside Profile tab
+    wrap.querySelectorAll(":scope > .card").forEach(function (c) {
+      if (c === setupCard || c === camCard || c === histCard) return;
+      if (c.classList.contains("pt-prog-card") || c.classList.contains("pt-streak-card") ||
+          c.classList.contains("pt-assess-card") || c.classList.contains("pt-rep-card") ||
+          c.classList.contains("pt-chart-card") || c.classList.contains("pt-clinic-card") ||
+          c.classList.contains("pt-prof-card")) return;
+      // Any remaining top-level card (such as auth.js sign-in / sign-out bar) goes to Profile
+      c.classList.toggle("pt-tab-hide", tab !== "profile");
+    });
 
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
@@ -73,10 +85,8 @@
     if (btn) switchTab(btn.getAttribute("data-tab"));
   });
 
-  // Expose helper so other modules (like "Load Exercise" in Program tab) can jump to Exercise tab
   window.PT_ui = { switchTab: switchTab };
 
-  // Re-apply active tab visibility as async Firebase modules inject cards
   var obs = new MutationObserver(function () { switchTab(currentTab); });
   obs.observe(wrap, { childList: true });
   setTimeout(function () { switchTab("exercise"); }, 150);
