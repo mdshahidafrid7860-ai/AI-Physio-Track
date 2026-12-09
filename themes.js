@@ -1,4 +1,4 @@
-// themes.js - Live Clinical Theme Switcher for AI PhysioTrack
+// themes.js - Live Clinical Theme Switcher (Docked in Profile Tab) for AI PhysioTrack
 (function () {
   var THEMES = {
     midnight: {
@@ -67,11 +67,19 @@
 
   var css = document.createElement("style");
   css.textContent =
-    ".pt-theme-bar{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 12px}" +
-    ".pt-theme-chip{min-height:32px;padding:4px 10px;border-radius:99px;font-size:.78rem;display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:var(--panel);color:var(--text)}" +
+    ".pt-theme-bar{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0 12px}" +
+    ".pt-theme-chip{width:auto!important;min-height:36px;padding:4px 11px;border-radius:99px;font-size:.82rem;display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:var(--navy);color:var(--text)}" +
     ".pt-theme-chip.active{border-color:var(--teal);box-shadow:0 0 0 1px var(--teal);font-weight:700}" +
-    ".pt-theme-dot{width:10px;height:10px;border-radius:50%;display:inline-block}";
+    ".pt-theme-dot{width:10px;height:10px;border-radius:50%;display:inline-block;flex-shrink:0}";
   document.head.appendChild(css);
+
+  function getSavedTheme() {
+    try {
+      return localStorage.getItem(STORAGE_KEY) || "midnight";
+    } catch (e) {
+      return "midnight";
+    }
+  }
 
   function applyTheme(key) {
     var t = THEMES[key] || THEMES.midnight;
@@ -85,7 +93,7 @@
     var metaTheme = document.querySelector('meta[name="theme-color"]');
     if (metaTheme) metaTheme.setAttribute("content", t.vars["--navy"]);
 
-    // Update bottom nav glass background if ui.js is loaded
+    // Update bottom nav glass background
     var nav = document.querySelector(".pt-nav");
     if (nav) {
       nav.style.background = key === "daylight" ? "rgba(255,255,255,0.96)" : "rgba(10,22,40,0.96)";
@@ -98,24 +106,41 @@
     });
   }
 
-  // Render live demo theme selector pills under the subtitle
-  var sub = document.querySelector(".sub");
-  if (sub && sub.parentNode) {
-    var bar = document.createElement("div");
-    bar.className = "pt-theme-bar";
-    Object.keys(THEMES).forEach(function (k) {
-      var btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "pt-theme-chip";
-      btn.setAttribute("data-theme", k);
-      btn.innerHTML = '<span class="pt-theme-dot" style="background:' + THEMES[k].swatch + '"></span>' + THEMES[k].label;
-      btn.addEventListener("click", function () { applyTheme(k); });
-      bar.appendChild(btn);
-    });
-    sub.parentNode.insertBefore(bar, sub.nextSibling);
+  function mountThemeBar() {
+    var existing = document.querySelector(".pt-theme-bar");
+    var menuList = document.querySelector(".pt-prof-card .pt-menu-list");
+
+    // If Profile card is ready and bar isn't inside it yet, mount or move it inside Profile card
+    if (menuList && menuList.parentNode) {
+      if (existing && existing.parentNode === menuList.parentNode) return;
+      if (existing) existing.remove();
+
+      var lbl = document.createElement("label");
+      lbl.textContent = "App Theme";
+      lbl.style.marginTop = "4px";
+
+      var bar = document.createElement("div");
+      bar.className = "pt-theme-bar";
+      Object.keys(THEMES).forEach(function (k) {
+        var btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "pt-theme-chip";
+        btn.setAttribute("data-theme", k);
+        btn.innerHTML = '<span class="pt-theme-dot" style="background:' + THEMES[k].swatch + '"></span>' + THEMES[k].label;
+        btn.addEventListener("click", function () { applyTheme(k); });
+        bar.appendChild(btn);
+      });
+
+      menuList.parentNode.insertBefore(lbl, menuList);
+      menuList.parentNode.insertBefore(bar, menuList);
+      applyTheme(getSavedTheme());
+    }
   }
 
-  var saved = "midnight";
-  try { saved = localStorage.getItem(STORAGE_KEY) || "midnight"; } catch (e) {}
-  applyTheme(saved);
+  // Apply colors immediately on load, then dock the picker buttons as soon as profile.js renders
+  applyTheme(getSavedTheme());
+  mountThemeBar();
+
+  var obs = new MutationObserver(mountThemeBar);
+  obs.observe(document.body, { childList: true, subtree: true });
 })();
