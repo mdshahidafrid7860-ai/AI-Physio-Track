@@ -1,74 +1,65 @@
-// sw.js - Offline App & MediaPipe Model Cache for AI PhysioTrack
-var CACHE_NAME = "physiotrack-v2";
-var APP_ASSETS = [
+const CACHE_NAME = "physiotrack-v4";
+const APP_ASSETS = [
   "./",
   "./index.html",
   "./manifest.json",
-  "./fullscreen-workout.js"
-  "./profile.js"
-  "./themes.js"
-  "./patient-care.js"
-  "./assess-pro.js"
+  "./privacy.html",
   "./assess.js",
+  "./assess-pro.js",
   "./auth.js",
   "./programs.js",
   "./physio-report.js",
   "./cloud-videos.js",
+  "./comms.js",
+  "./clinic-pro.js",
   "./i18n.js",
   "./voice.js",
   "./ui.js",
-  "./safety-flow.js"
+  "./safety-flow.js",
+  "./handsfree.js",
+  "./motivation.js",
+  "./clinical-plus.js",
+  "./patient-care.js",
+  "./themes.js",
+  "./accuracy-pro.js",
+  "./profile.js",
+  "./fullscreen-workout.js"
 ];
 
-self.addEventListener("install", function (event) {
+self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then(function (cache) {
-      return Promise.allSettled(APP_ASSETS.map(function (url) { return cache.add(url); }));
-    })
+    caches.open(CACHE_NAME).then((cache) => cache.addAll(APP_ASSETS))
   );
   self.skipWaiting();
 });
 
-self.addEventListener("activate", function (event) {
+self.addEventListener("activate", (event) => {
   event.waitUntil(
-    caches.keys().then(function (keys) {
-      return Promise.all(
-        keys.filter(function (k) { return k !== CACHE_NAME; }).map(function (k) { return caches.delete(k); })
-      );
-    })
+    caches.keys().then((keys) =>
+      Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
+    )
   );
   self.clients.claim();
 });
 
-self.addEventListener("fetch", function (event) {
-  var req = event.request;
-  if (req.method !== "GET") return;
-
-  // Cache-first strategy for MediaPipe WASM & .task model files (heavy downloads)
-  if (req.url.indexOf("mediapipe") !== -1 || req.url.indexOf(".task") !== -1) {
+self.addEventListener("fetch", (event) => {
+  const url = event.request.url;
+  if (
+    url.includes("cdn.jsdelivr.net") ||
+    url.includes("storage.googleapis.com") ||
+    APP_ASSETS.some((asset) => url.endsWith(asset.replace("./", "/")))
+  ) {
     event.respondWith(
-      caches.match(req).then(function (cached) {
+      caches.match(event.request).then((cached) => {
         if (cached) return cached;
-        return fetch(req).then(function (res) {
-          var copy = res.clone();
-          caches.open(CACHE_NAME).then(function (cache) { cache.put(req, copy); });
+        return fetch(event.request).then((res) => {
+          if (res && res.status === 200) {
+            const copy = res.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+          }
           return res;
         });
       })
     );
-    return;
   }
-
-  // Network-first with offline cache fallback for app scripts & HTML
-  event.respondWith(
-    fetch(req)
-      .then(function (res) {
-        var copy = res.clone();
-        caches.open(CACHE_NAME).then(function (cache) { cache.put(req, copy); });
-        return res;
-      })
-      .catch(function () {
-        return caches.match(req);
-      })
-  );
 });
