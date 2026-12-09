@@ -1,8 +1,8 @@
-// cloud-videos.js - Syncs Physiotherapist Demo Video Links Across All Devices via Firestore
+// cloud-videos.js - Syncs Demo Videos Across Devices & Restricts Editing to Physiotherapists
 import { getApps } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
 import {
-  getFirestore, doc, setDoc, deleteDoc, getDocs, collection
+  getFirestore, doc, getDoc, setDoc, deleteDoc, getDocs, collection
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 
 (function () {
@@ -11,6 +11,26 @@ import {
   var auth = getAuth(app);
   var db = getFirestore(app);
   var VIDEO_PREFIX = "physiotrack:video:";
+
+  // Hide "Set video link" by default until physiotherapist role is confirmed
+  var setBtn = document.getElementById("demoSetBtn");
+  var demoBtn = document.getElementById("demoBtn");
+  if (setBtn) setBtn.style.display = "none";
+  if (demoBtn) demoBtn.classList.add("full");
+
+  function setButtonVisibility(isPhysio) {
+    var btn = document.getElementById("demoSetBtn");
+    var watchBtn = document.getElementById("demoBtn");
+    if (!btn) return;
+
+    if (isPhysio) {
+      btn.style.display = "";
+      if (watchBtn) watchBtn.classList.remove("full");
+    } else {
+      btn.style.display = "none";
+      if (watchBtn) watchBtn.classList.add("full");
+    }
+  }
 
   // 1. Pull all shared demo videos from Firestore onto this device
   async function syncVideosFromCloud() {
@@ -27,11 +47,10 @@ import {
     }
   }
 
-  // 2. Intercept "Set video link" so saved links also upload to Firestore
-  var oldBtn = document.getElementById("demoSetBtn");
-  if (oldBtn) {
-    var newBtn = oldBtn.cloneNode(true);
-    oldBtn.parentNode.replaceChild(newBtn, oldBtn);
+  // 2. Intercept "Set video link" so only physiotherapists can update links
+  if (setBtn) {
+    var newBtn = setBtn.cloneNode(true);
+    setBtn.parentNode.replaceChild(newBtn, setBtn);
 
     newBtn.addEventListener("click", async function () {
       var exSel = document.getElementById("exercise");
@@ -41,13 +60,13 @@ import {
       var cur = "";
       try { cur = localStorage.getItem(VIDEO_PREFIX + exName) || ""; } catch (e) {}
 
-      var entered = prompt("Paste a YouTube or https:// video link for \"" + exName + "\" (syncs to all devices). Leave empty to remove:", cur);
+      var entered = prompt("Paste a YouTube or https:// video link for \"" + exName + "\" (syncs to all patients). Leave empty to remove:", cur);
       if (entered === null) return;
       entered = entered.trim();
 
       var msg = document.getElementById("msg");
       if (entered && !/^https:\/\//.test(entered)) {
-        if (msg) { msg.textContent = "Link must start with https:// so other devices can play it."; msg.className = "error"; }
+        if (msg) { msg.textContent = "Link must start with https:// so all devices can play it."; msg.className = "error"; }
         return;
       }
 
@@ -65,12 +84,28 @@ import {
           if (msg) { msg.textContent = "Video link removed from all devices."; msg.className = "ok"; }
         }
       } catch (e) {
-        if (msg) { msg.textContent = "Saved locally, but cloud sync failed (Physiotherapist approval required)."; msg.className = "error"; }
+        if (msg) { msg.textContent = "Only approved physiotherapists can update video links."; msg.className = "error"; }
       }
     });
   }
 
-  onAuthStateChanged(auth, function (user) {
-    if (user) syncVideosFromCloud();
+  // 3. Check user role on sign-in
+  onAuthStateChanged(auth, async function (user) {
+    if (!user) {
+      setButtonVisibility(false);
+      return;
+    }
+
+    await syncVideosFromCloud();
+
+    var isPhysio = false;
+    try {
+      var roleSnap = await getDoc(doc(db, "roles", user.uid));
+      if (roleSnap.exists() && roleSnap.data().role === "physio") {
+        isPhysio = true;
+      }
+    } catch (e) {}
+
+    setButtonVisibility(isPhysio);
   });
 })();
