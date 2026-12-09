@@ -4,6 +4,7 @@ var APP_ASSETS = [
   "./",
   "./index.html",
   "./manifest.json",
+  "./fullscreen-workout.js"
   "./profile.js"
   "./themes.js"
   "./patient-care.js"
