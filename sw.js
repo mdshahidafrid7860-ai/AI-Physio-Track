@@ -1,31 +1,69 @@
-// sw.js - lets AI PhysioTrack install like an app and open quickly
-var CACHE = "physiotrack-v1";
-var SHELL = ["./", "index.html", "auth.js", "manifest.json", "icon-192.png", "icon-512.png"];
+// sw.js - Offline App & MediaPipe Model Cache for AI PhysioTrack
+var CACHE_NAME = "physiotrack-v2";
+var APP_ASSETS = [
+  "./",
+  "./index.html",
+  "./manifest.json",
+  "./assess.js",
+  "./auth.js",
+  "./programs.js",
+  "./physio-report.js",
+  "./cloud-videos.js",
+  "./i18n.js",
+  "./voice.js",
+  "./ui.js",
+  "./safety-flow.js"
+];
 
-self.addEventListener("install", function (e) {
-  e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(SHELL); }).then(function () { return self.skipWaiting(); }));
-});
-
-self.addEventListener("activate", function (e) {
-  e.waitUntil(
-    caches.keys().then(function (keys) {
-      return Promise.all(keys.filter(function (k) { return k !== CACHE; }).map(function (k) { return caches.delete(k); }));
-    }).then(function () { return self.clients.claim(); })
+self.addEventListener("install", function (event) {
+  event.waitUntil(
+    caches.open(CACHE_NAME).then(function (cache) {
+      return Promise.allSettled(APP_ASSETS.map(function (url) { return cache.add(url); }));
+    })
   );
+  self.skipWaiting();
 });
 
-// Network first for the app's own files (so updates appear), cache as a fallback when offline.
-// Firebase, MediaPipe and videos are not touched here.
-self.addEventListener("fetch", function (e) {
-  var req = e.request;
+self.addEventListener("activate", function (event) {
+  event.waitUntil(
+    caches.keys().then(function (keys) {
+      return Promise.all(
+        keys.filter(function (k) { return k !== CACHE_NAME; }).map(function (k) { return caches.delete(k); })
+      );
+    })
+  );
+  self.clients.claim();
+});
+
+self.addEventListener("fetch", function (event) {
+  var req = event.request;
   if (req.method !== "GET") return;
-  var url = new URL(req.url);
-  if (url.origin !== self.location.origin) return;
-  e.respondWith(
-    fetch(req).then(function (res) {
-      var copy = res.clone();
-      caches.open(CACHE).then(function (c) { c.put(req, copy); });
-      return res;
-    }).catch(function () { return caches.match(req).then(function (r) { return r || caches.match("./"); }); })
+
+  // Cache-first strategy for MediaPipe WASM & .task model files (heavy downloads)
+  if (req.url.indexOf("mediapipe") !== -1 || req.url.indexOf(".task") !== -1) {
+    event.respondWith(
+      caches.match(req).then(function (cached) {
+        if (cached) return cached;
+        return fetch(req).then(function (res) {
+          var copy = res.clone();
+          caches.open(CACHE_NAME).then(function (cache) { cache.put(req, copy); });
+          return res;
+        });
+      })
+    );
+    return;
+  }
+
+  // Network-first with offline cache fallback for app scripts & HTML
+  event.respondWith(
+    fetch(req)
+      .then(function (res) {
+        var copy = res.clone();
+        caches.open(CACHE_NAME).then(function (cache) { cache.put(req, copy); });
+        return res;
+      })
+      .catch(function () {
+        return caches.match(req);
+      })
   );
 });
