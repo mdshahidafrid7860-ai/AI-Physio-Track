@@ -1,10 +1,10 @@
-// i18n.js - Multi-language support for AI PhysioTrack
+// i18n.js - Multi-language support (English, Hindi, Urdu with RTL) for AI PhysioTrack
 (function () {
   var STORAGE_KEY = "physiotrack:lang";
 
   var DICT = {
     en: {
-      // Header & Controls
+      "Language:": "Language:",
       "Your movement coach": "Your movement coach",
       "Category": "Category",
       "Exercise": "Exercise",
@@ -52,6 +52,9 @@
       "Session history": "Session history",
       "Clear history": "Clear history",
       "Technical details": "Technical details",
+      "Postural Deformity Screening": "Postural Deformity Screening",
+      "Run 5-Second Posture Scan": "Run 5-Second Posture Scan",
+      "Result": "Result",
 
       // Categories
       "Shoulder": "Shoulder",
@@ -64,7 +67,7 @@
     },
 
     hi: {
-      // Header & Controls
+      "Language:": "भाषा:",
       "Your movement coach": "आपका मूवमेंट कोच",
       "Category": "श्रेणी (Category)",
       "Exercise": "व्यायाम (Exercise)",
@@ -82,7 +85,6 @@
       "Calibrate to my movement": "मेरी गति के अनुसार सेट करें",
       "Use standard ranges": "सामान्य रेंज उपयोग करें",
 
-      // Camera & Posture Feedback
       "Camera is off. Tap Start Camera.": "कैमरा बंद है। कैमरा चालू करें पर टैप करें।",
       "Posture feedback appears here": "पॉश्चर की जानकारी यहाँ दिखेगी",
       "Loading AI model...": "AI मॉडल लोड हो रहा है...",
@@ -103,7 +105,6 @@
       "Move it backward, behind you": "इसे पीछे की ओर ले जाएं",
       "Move it out to the side": "इसे बगल (साइड) की ओर ले जाएं",
 
-      // Dashboard & History
       "Duration": "समय",
       "Form score": "फॉर्म स्कोर",
       "Posture": "पॉश्चर",
@@ -112,8 +113,10 @@
       "Session history": "पिछले सेशन",
       "Clear history": "हिस्ट्री मिटाएं",
       "Technical details": "तकनीकी जानकारी",
+      "Postural Deformity Screening": "पॉश्चर जांच (Posture Scan)",
+      "Run 5-Second Posture Scan": "5-सेकंड पॉश्चर स्कैन शुरू करें",
+      "Result": "परिणाम (Result)",
 
-      // Categories
       "Shoulder": "कंधा (Shoulder)",
       "Elbow & arm": "कोहनी और बांह (Elbow & arm)",
       "Trunk & spine": "कमर और रीढ़ (Trunk & spine)",
@@ -121,6 +124,69 @@
       "Knee": "घुटना (Knee)",
       "Squats & lunges": "स्क्वैट्स और लंजेस",
       "Ankle & foot": "टखना और पैर (Ankle & foot)"
+    },
+
+    ur: {
+      "Language:": "زبان:",
+      "Your movement coach": "آپ کا موومنٹ کوچ",
+      "Category": "زمرہ (Category)",
+      "Exercise": "ورزش (Exercise)",
+      "Side": "طرف (Side)",
+      "Auto (best seen)": "آٹو (جو صاف نظر آئے)",
+      "Right": "دایاں (Right)",
+      "Left": "بایاں (Left)",
+      "Goal (reps)": "ہدف (Reps)",
+      "Watch demo": "ڈیمو دیکھیں",
+      "Hide demo": "ڈیمو چھپائیں",
+      "Set video link": "ویڈیو لنک لگائیں",
+      "Start Camera": "کیمرہ شروع کریں",
+      "Switch Camera": "کیمرہ تبدیل کریں",
+      "Stop Camera": "کیمرہ بند کریں",
+      "Calibrate to my movement": "اپنی حرکت کے مطابق سیٹ کریں",
+      "Use standard ranges": "معیاری رینج استعمال کریں",
+
+      // Camera & Posture Feedback (Urdu)
+      "Camera is off. Tap Start Camera.": "کیمرہ بند ہے۔ کیمرہ شروع کریں پر ٹیپ کریں۔",
+      "Posture feedback appears here": "پوسچر کی رہنمائی یہاں نظر آئے گی",
+      "Loading AI model...": "AI ماڈل لوڈ ہو رہا ہے...",
+      "AI model ready. Tap Start Camera.": "AI ماڈل تیار ہے۔ کیمرہ شروع کریں۔",
+      "Step into the camera view": "کیمرے کے سامنے آئیں",
+      "Step back so your whole body is in view": "تھوڑا پیچھے ہٹیں تاکہ پورا جسم نظر آئے",
+      "Turn side-on to the camera": "کیمرے کی طرف کروٹ (سائیڈ) ہو کر کھڑے ہوں",
+      "Face the camera": "کیمرے کی طرف منہ کر کے کھڑے ہوں",
+      "Position good. Hold still...": "پوزیشن درست ہے۔ ساکن رہیں...",
+      "Setup complete. Get into the start position.": "سیٹ اپ مکمل ہو گیا۔ ابتدائی پوزیشن میں آئیں۔",
+      "Correct posture": "درست پوسچر",
+      "Keep your back straight": "اپنی کمر سیدھی رکھیں",
+      "Move in the right direction": "صحیح سمت میں حرکت کریں",
+      "Avoid excessive movement": "جسم کو زیادہ نہ ہلائیں",
+      "Move slowly": "آہستہ آہستہ کریں",
+      "Adjust your position": "اپنی پوزیشن درست کریں",
+      "Move it forward, in front of you": "اسے اپنے سامنے آگے کی طرف لے جائیں",
+      "Move it backward, behind you": "اسے پیچھے کی طرف لے جائیں",
+      "Move it out to the side": "اسے پہلو (سائیڈ) کی طرف لے جائیں",
+
+      // Dashboard & History (Urdu)
+      "Duration": "دورانیہ",
+      "Form score": "فارم اسکور",
+      "Posture": "پوسچر",
+      "Save session": "سیشن محفوظ کریں",
+      "Reset": "ری سیٹ",
+      "Session history": "گزشتہ سیشنز",
+      "Clear history": "ریکارڈ صاف کریں",
+      "Technical details": "تکنیکی تفصیلات",
+      "Postural Deformity Screening": "پوسچر کی جانچ (Posture Scan)",
+      "Run 5-Second Posture Scan": "5 سیکنڈ کا پوسچر اسکین شروع کریں",
+      "Result": "نتیجہ (Result)",
+
+      // Categories (Urdu)
+      "Shoulder": "کندھا (Shoulder)",
+      "Elbow & arm": "کہنی اور بازو (Elbow & arm)",
+      "Trunk & spine": "کمر اور ریڑھ کی ہڈی (Trunk & spine)",
+      "Hip": "کولہا (Hip)",
+      "Knee": "گھٹنا (Knee)",
+      "Squats & lunges": "اسکواٹس اور لنجز",
+      "Ankle & foot": "ٹخنہ اور پاؤں (Ankle & foot)"
     }
   };
 
@@ -130,7 +196,6 @@
     if (saved && DICT[saved]) currentLang = saved;
   } catch (e) {}
 
-  // Store original English strings on DOM nodes so switching back to English works cleanly
   function translateNode(node) {
     if (node.nodeType === Node.TEXT_NODE) {
       var raw = node.nodeValue;
@@ -156,10 +221,16 @@
     currentLang = lang;
     try { localStorage.setItem(STORAGE_KEY, lang); } catch (e) {}
     document.documentElement.lang = lang;
+
+    // Enable Right-to-Left (RTL) layout for Urdu while keeping camera/canvas LTR
+    var isRtl = (lang === "ur");
+    document.documentElement.dir = isRtl ? "rtl" : "ltr";
+    var cam = document.getElementById("cam");
+    if (cam) cam.dir = "ltr";
+
     translateNode(document.body);
   }
 
-  // Inject Language Picker Bar at top of .wrap
   function injectLanguageBar() {
     var wrap = document.querySelector(".wrap");
     if (!wrap) return;
@@ -175,7 +246,8 @@
     sel.style.cssText = "width:auto;padding:6px 10px;font-size:.85rem;min-height:34px";
     sel.innerHTML =
       '<option value="en">English</option>' +
-      '<option value="hi">हिन्दी (Hindi)</option>';
+      '<option value="hi">हिन्दी (Hindi)</option>' +
+      '<option value="ur">اردو (Urdu)</option>';
     sel.value = currentLang;
 
     sel.addEventListener("change", function () {
@@ -187,12 +259,10 @@
     wrap.insertBefore(bar, wrap.firstChild);
   }
 
-  // Watch for dynamic feedback/status updates from your main script, assess.js, and auth.js
   var observer = new MutationObserver(function (mutations) {
     if (currentLang === "en") return;
     mutations.forEach(function (m) {
       if (m.type === "characterData") {
-        // Reset cached English key if JS updated the text dynamically
         m.target._origText = m.target.nodeValue.trim();
         translateNode(m.target);
       } else if (m.addedNodes && m.addedNodes.length) {
@@ -205,7 +275,6 @@
   applyLanguage(currentLang);
   observer.observe(document.body, { childList: true, subtree: true, characterData: true });
 
-  // Optional helper for dynamic strings with numbers (e.g., "of 10 reps")
   window.PT_i18n = {
     setLang: applyLanguage,
     getLang: function () { return currentLang; },
