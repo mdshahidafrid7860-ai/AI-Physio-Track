@@ -229,3 +229,5 @@
   // Initialize on Exercise tab
   setTimeout(function () { switchTab("workout"); }, 250);
 })();
+var streakCard = document.querySelector(".pt-streak-card");
+if (streakCard) streakCard.classList.toggle("pt-tab-hide", tab !== "program");
