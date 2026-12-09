@@ -235,3 +235,4 @@ var clinicCard = document.querySelector(".pt-clinic-card");
 if (clinicCard) clinicCard.classList.toggle("pt-tab-hide", tab !== "history");
 var chartCard = document.querySelector(".pt-chart-card");
 if (chartCard) chartCard.classList.toggle("pt-tab-hide", tab !== "history");
+<button type="button" data-tab="profile"><span>👤</span>Profile</button>
