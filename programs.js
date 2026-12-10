@@ -1,4 +1,4 @@
-// programs.js - Role-Separated Program Tab (Daily Progress Header, Name-Based PT Selector & Safe Load Exercise)
+// programs.js - Clinician Patient Selection by Name (Multi-Source Discovery + Roster Linker)
 import { getApps } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
 import {
@@ -45,6 +45,7 @@ import {
     ".pt-rx-form{margin-bottom:14px;padding-bottom:14px;border-bottom:1px solid var(--line)}" +
     ".pt-rx-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}" +
     ".pt-rx-form input,.pt-rx-form select{width:100%;min-height:44px;padding:0 10px;border-radius:10px;border:1px solid var(--line);background:var(--navy);color:var(--text);font-size:.94rem}" +
+    ".pt-link-box{background:rgba(10,22,40,.65);border:1px dashed var(--line);border-radius:10px;padding:10px;margin:8px 0}" +
     "@media(max-width:480px){.pt-rx-grid{grid-template-columns:1fr}}";
   document.head.appendChild(css);
 
@@ -92,7 +93,7 @@ import {
   }
 
   // =========================================================================
-  // 1. SAFE LOAD EXERCISE HANDLER (ONLY RUNS ON EXPLICIT BUTTON TAP)
+  // 1. SAFE LOAD EXERCISE HANDLER
   // =========================================================================
   function loadAssignedExercise(exName, sideLabel, repsGoal) {
     var catSel = document.getElementById("category");
@@ -179,7 +180,7 @@ import {
   }
 
   // =========================================================================
-  // 2. PROGRAM CARD DOM (PATIENT PROGRESS HEADER + CLINICIAN CONSOLE)
+  // 2. PROGRAM CARD UI
   // =========================================================================
   var progCard = document.createElement("div");
   progCard.className = "card pt-prog-card";
@@ -187,14 +188,17 @@ import {
     '<h2 style="margin:0 0 4px;font-size:1.12rem" id="ptProgHeading">Assigned Rehabilitation Program</h2>' +
     '<p class="small" id="ptProgSub">Sign in to view exercises assigned by your physiotherapist.</p>' +
 
-    // Patient Daily Progress Bar
     '<div class="pt-daily-box" id="ptDailyBox" style="display:none">' +
       '<div class="pt-daily-top"><span>Today\'s Rehab Progress</span><b id="ptDailyCount">0 of 0 completed</b></div>' +
       '<div class="pt-daily-bar"><i id="ptDailyFill"></i></div>' +
     '</div>' +
 
-    // Clinician Prescription Console (Visible only to Physiotherapists)
     '<div class="pt-rx-form" id="ptPhysioRxBox" style="display:none">' +
+      '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px">' +
+        '<span class="small" id="ptRosterStatus" style="margin:0;color:var(--teal)">Loading patients…</span>' +
+        '<button type="button" id="ptRefreshPatientsBtn" style="width:auto;min-height:32px;padding:0 10px;font-size:.78rem">↻ Refresh</button>' +
+      '</div>' +
+
       '<div class="pt-rx-grid">' +
         '<div>' +
           '<label for="ptRxPatientSearch">Search Patient by Name</label>' +
@@ -204,6 +208,18 @@ import {
           '<label for="ptRxPatientSel">Select Patient</label>' +
           '<select id="ptRxPatientSel"><option value="">Loading patients…</option></select>' +
         '</div>' +
+      '</div>' +
+
+      '<details class="pt-link-box" id="ptAddPatientDetails">' +
+        '<summary style="cursor:pointer;font-size:.83rem;color:var(--teal);font-weight:700">+ Add / Save New Patient to My List</summary>' +
+        '<div class="pt-rx-grid" style="margin-top:8px">' +
+          '<div><label>Patient Full Name</label><input id="ptNewPatName" placeholder="e.g., Rahul Sharma"></div>' +
+          '<div><label>Patient ID (from patient\'s app)</label><input id="ptNewPatUid" placeholder="Paste Patient ID"></div>' +
+        '</div>' +
+        '<button type="button" id="ptSaveNewPatBtn" style="min-height:38px;font-size:.86rem;border-color:var(--teal);color:var(--teal)">Save Patient to Dropdown</button>' +
+      '</details>' +
+
+      '<div class="pt-rx-grid">' +
         '<div>' +
           '<label for="ptRxCatSel">Exercise Category</label>' +
           '<select id="ptRxCatSel"></select>' +
@@ -229,13 +245,11 @@ import {
       '<p class="small" id="ptRxMsg"></p>' +
     '</div>' +
 
-    // Prescribed Exercises List
     '<div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px">' +
       '<h3 id="ptListHeader" style="margin:0;font-size:.96rem;color:var(--teal);display:none">Active Program</h3>' +
     '</div>' +
     '<div class="pt-prog-list" id="ptProgList"></div>' +
 
-    // Collapsible Share ID Pill (Patient only)
     '<details class="pt-share-details" id="ptShareDetails" style="display:none">' +
       '<summary>Share ID with Physiotherapist</summary>' +
       '<div class="pt-uid-pill">' +
@@ -252,7 +266,6 @@ import {
   var rxCatSel = document.getElementById("ptRxCatSel");
   var rxExSel = document.getElementById("ptRxExSel");
 
-  // Populate static Category & Exercise selectors
   Object.keys(EXERCISE_CATALOG).forEach(function (cat) {
     var opt = document.createElement("option");
     opt.value = cat; opt.textContent = cat;
@@ -278,7 +291,7 @@ import {
 
     ptPatientSel.innerHTML = "";
     if (!filtered.length) {
-      ptPatientSel.innerHTML = '<option value="">No matching patients found</option>';
+      ptPatientSel.innerHTML = '<option value="">No patients found — use "+ Add / Save New Patient" below</option>';
       renderProgramCards();
       return;
     }
@@ -307,44 +320,85 @@ import {
     renderPatientDropdown(ptPatientSearch.value);
   });
 
-  // Per-patient filtering when clinician switches patient in dropdown
   ptPatientSel.addEventListener("change", function () {
     renderProgramCards();
   });
 
+  // =========================================================================
+  // 3. MULTI-SOURCE PATIENT DISCOVERY (HANDLES FIRESTORE RULE RESTRICTIONS)
+  // =========================================================================
   async function loadPatientMenu(physioUid) {
-    var found = new Map();
-    var collectionsToCheck = ["users", "patients", "clinic_patients", "roles"];
+    var statusEl = document.getElementById("ptRosterStatus");
+    if (statusEl) statusEl.textContent = "Loading patients…";
 
-    for (var i = 0; i < collectionsToCheck.length; i++) {
+    var found = new Map();
+    var hadPermissionBlock = false;
+
+    function addCandidate(pId, data) {
+      if (!pId || pId === physioUid) return;
+      var role = ((data && (data.role || data.userType)) || "").toLowerCase();
+      if (role === "physio" || role === "physiotherapist" || role === "clinician" || role === "doctor") return;
+
+      var cleanName = formatReadableName(data, pId);
+      var existing = found.get(pId);
+      var hasExplicitName = data && (data.name || data.displayName || data.fullName || data.patientName);
+
+      if (!existing || hasExplicitName) {
+        var emailStr = (data && data.email) || (existing && existing.email) || "";
+        found.set(pId, {
+          id: pId,
+          name: cleanName,
+          email: emailStr,
+          displayLabel: cleanName
+        });
+        patientNameMap[pId] = cleanName;
+      }
+    }
+
+    // Source A: Clinician's saved personal roster (`physio_roster`)
+    try {
+      var rosterSnap = await getDocs(collection(db, "physio_roster"));
+      rosterSnap.forEach(function (d) {
+        var data = d.data() || {};
+        if (!data.physioId || data.physioId === physioUid) {
+          addCandidate(data.patientId || d.id, data);
+        }
+      });
+    } catch (e) {}
+
+    // Source B: Standard user/role/patient collections
+    var topCollections = ["users", "roles", "patients", "clinic_patients"];
+    for (var i = 0; i < topCollections.length; i++) {
       try {
-        var snap = await getDocs(collection(db, collectionsToCheck[i]));
+        var snap = await getDocs(collection(db, topCollections[i]));
         snap.forEach(function (d) {
           var data = d.data() || {};
-          var pId = data.uid || data.patientUid || data.patientId || d.id;
-          if (!pId || pId === physioUid) return;
-          var role = (data.role || data.userType || "").toLowerCase();
-          if (role === "physio" || role === "physiotherapist" || role === "clinician") return;
+          addCandidate(data.uid || data.patientUid || data.patientId || d.id, data);
+        });
+      } catch (err) {
+        if (err && err.code === "permission-denied") hadPermissionBlock = true;
+      }
+    }
 
-          var cleanName = formatReadableName(data, pId);
-          var existing = found.get(pId);
-          if (!existing || (data.name || data.displayName || data.fullName)) {
-            var emailStr = data.email || (existing && existing.email) || "";
-            found.set(pId, {
-              id: pId,
-              name: cleanName,
-              email: emailStr,
-              displayLabel: emailStr && cleanName.toLowerCase() !== emailStr.toLowerCase()
-                ? cleanName + " (" + emailStr + ")"
-                : cleanName
+    // Source C: Patients already present in `programs`, `sessions`, or `assessments`
+    var activityCollections = ["programs", "sessions", "assessments", "messages"];
+    for (var j = 0; j < activityCollections.length; j++) {
+      try {
+        var actSnap = await getDocs(collection(db, activityCollections[j]));
+        actSnap.forEach(function (d) {
+          var data = d.data() || {};
+          var pId = data.patientId || data.patientUid || data.userId || data.uid;
+          if (pId && pId !== physioUid) {
+            addCandidate(pId, {
+              patientName: data.patientName || data.userName || data.name,
+              email: data.patientEmail || data.email
             });
-            patientNameMap[pId] = cleanName;
           }
         });
       } catch (e) {}
     }
 
-    // Disambiguate identical display names by showing email if two patients share the exact same name
+    // Disambiguate duplicate names with email
     var nameCounts = {};
     found.forEach(function (p) {
       var key = p.name.toLowerCase();
@@ -353,19 +407,68 @@ import {
     found.forEach(function (p) {
       if (nameCounts[p.name.toLowerCase()] > 1 && p.email) {
         p.displayLabel = p.name + " (" + p.email + ")";
-      } else {
-        p.displayLabel = p.name;
       }
     });
 
     allPatientsList = Array.from(found.values()).sort(function (a, b) {
       return a.name.localeCompare(b.name);
     });
+
+    if (statusEl) {
+      if (allPatientsList.length > 0) {
+        statusEl.textContent = allPatientsList.length + " patient" + (allPatientsList.length === 1 ? "" : "s") + " loaded";
+      } else if (hadPermissionBlock) {
+        statusEl.textContent = "Firestore rules restrict listing all users — add your patient below once";
+        document.getElementById("ptAddPatientDetails").open = true;
+      } else {
+        statusEl.textContent = "No patients registered yet — add a patient below";
+        document.getElementById("ptAddPatientDetails").open = true;
+      }
+    }
+
     renderPatientDropdown(ptPatientSearch.value);
   }
 
+  document.getElementById("ptRefreshPatientsBtn").addEventListener("click", function () {
+    if (currentUserObj && isClinician) loadPatientMenu(currentUserObj.uid);
+  });
+
+  // Save a new patient (Name + ID) into clinician's roster so they appear in the dropdown by name
+  document.getElementById("ptSaveNewPatBtn").addEventListener("click", async function () {
+    if (!auth.currentUser) return;
+    var pName = document.getElementById("ptNewPatName").value.trim();
+    var pUid = document.getElementById("ptNewPatUid").value.trim();
+    var msg = document.getElementById("ptRxMsg");
+
+    if (!pName || !pUid) {
+      msg.textContent = "Enter both Patient Full Name and Patient ID.";
+      msg.style.color = "var(--red)";
+      return;
+    }
+
+    try {
+      await setDoc(doc(db, "physio_roster", auth.currentUser.uid + "_" + pUid), {
+        physioId: auth.currentUser.uid,
+        patientId: pUid,
+        name: pName,
+        addedAt: new Date().toISOString()
+      });
+      document.getElementById("ptNewPatName").value = "";
+      document.getElementById("ptNewPatUid").value = "";
+      document.getElementById("ptAddPatientDetails").open = false;
+      await loadPatientMenu(auth.currentUser.uid);
+      ptPatientSel.value = pUid;
+      renderProgramCards();
+      msg.textContent = "Saved " + pName + " to your patient list!";
+      msg.style.color = "var(--teal)";
+    } catch (err) {
+      msg.textContent = "Could not save patient: " + err.message;
+      msg.style.color = "var(--red)";
+    }
+  });
+
   // =========================================================================
-  // 3. RENDER CARDS (FILTERED BY SELECTED PATIENT FOR PT / DAILY STATUS FOR PATIENT)
+  // 4. RENDER CARDS
   // =========================================================================
   function renderProgramCards() {
     var listEl = document.getElementById("ptProgList");
@@ -383,7 +486,6 @@ import {
       var assignedBy = item.physioId || item.clinicianId || "";
 
       if (isClinician) {
-        // Per-patient filtering: if a patient is chosen, show ONLY their exercises; otherwise show clinician's recent prescriptions
         if (selectedPatientId) {
           if (targetPatient !== selectedPatientId) return;
         } else if (assignedBy && assignedBy !== currentUserObj.uid) {
@@ -476,7 +578,6 @@ import {
     }).join("");
   }
 
-  // Update daily progress bar immediately whenever a patient saves a session
   window.addEventListener("physiotrack:saved", renderProgramCards);
 
   document.getElementById("ptCopyUidBtn").addEventListener("click", function () {
@@ -520,7 +621,7 @@ import {
     var msg = document.getElementById("ptRxMsg");
 
     if (!pUid) {
-      msg.textContent = "Please select a patient by name first.";
+      msg.textContent = "Please select a patient by name first (or add one using '+ Add / Save New Patient').";
       msg.style.color = "var(--red)";
       return;
     }
@@ -549,7 +650,7 @@ import {
   });
 
   // =========================================================================
-  // 4. AUTH & REAL-TIME FIRESTORE LISTENER
+  // 5. AUTH & REAL-TIME FIRESTORE LISTENER
   // =========================================================================
   var unsubPrograms = null;
 
