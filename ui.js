@@ -1,4 +1,4 @@
-// ui.js - 5-Tab Navigation & Strict Profile Docking (Fixed Auto-Scroll Bug)
+// ui.js - 5-Tab Navigation, Watch Demo Pinning & Strict Profile Docking
 (function () {
   var css = document.createElement("style");
   css.textContent =
@@ -29,9 +29,47 @@
 
   var currentTab = "exercise";
 
+  function isWatchDemoElement(el) {
+    if (!el || el.nodeType !== 1) return false;
+    if (
+      el.classList.contains("pt-vid-card") ||
+      el.classList.contains("pt-demo-card") ||
+      el.classList.contains("pt-cloud-vid") ||
+      el.classList.contains("pt-video-card")
+    ) return true;
+    if (el.querySelector("video") && el !== camCard) return true;
+    var txt = (el.textContent || "").toLowerCase();
+    return txt.indexOf("watch demo") !== -1 || txt.indexOf("exercise demo") !== -1;
+  }
+
+  function findWatchDemoCard() {
+    var direct = Array.from(wrap.children).find(isWatchDemoElement);
+    if (direct) return direct;
+
+    // Rescue Watch Demo if it was previously docked into profCard
+    var profCard = document.querySelector(".pt-prof-card");
+    if (profCard) {
+      var rescued = Array.from(profCard.children).find(isWatchDemoElement);
+      if (rescued) {
+        rescued.classList.remove("pt-docked-auth");
+        rescued.style.display = "";
+        if (setupCard && setupCard.nextSibling) {
+          wrap.insertBefore(rescued, setupCard.nextSibling);
+        } else {
+          wrap.appendChild(rescued);
+        }
+        return rescued;
+      }
+    }
+    return null;
+  }
+
   function syncAuthAndTheme() {
     var profCard = document.querySelector(".pt-prof-card");
     if (!profCard) return;
+
+    // Keep Watch Demo inside .wrap (never inside Profile)
+    findWatchDemoCard();
 
     var themeBar = document.querySelector(".pt-theme-bar");
     if (themeBar && !profCard.contains(themeBar)) {
@@ -42,10 +80,13 @@
 
     Array.from(wrap.children).forEach(function (el) {
       if (el === setupCard || el === camCard || el === histCard || el === profCard) return;
-      if (el.tagName === "H1" || el.classList.contains("sub")) return;
-      if (el.classList.contains("pt-prog-card") || el.classList.contains("pt-streak-card") ||
-          el.classList.contains("pt-assess-card") || el.classList.contains("pt-rep-card") ||
-          el.classList.contains("pt-chart-card") || el.classList.contains("pt-clinic-card")) return;
+      if (el.tagName === "H1" || el.classList.contains("sub") || el.classList.contains("disclaimer-bar")) return;
+      if (isWatchDemoElement(el)) return;
+      if (
+        el.classList.contains("pt-prog-card") || el.classList.contains("pt-streak-card") ||
+        el.classList.contains("pt-assess-card") || el.classList.contains("pt-rep-card") ||
+        el.classList.contains("pt-chart-card") || el.classList.contains("pt-clinic-card")
+      ) return;
 
       el.classList.add("pt-docked-auth");
       profCard.appendChild(el);
@@ -69,6 +110,9 @@
 
     if (setupCard) setupCard.classList.toggle("pt-tab-hide", tab !== "exercise");
     if (camCard) camCard.classList.toggle("pt-tab-hide", tab !== "exercise" && tab !== "posture");
+
+    var demoCard = findWatchDemoCard();
+    if (demoCard) demoCard.classList.toggle("pt-tab-hide", tab !== "exercise");
 
     var progCard = document.querySelector(".pt-prog-card");
     var streakCard = document.querySelector(".pt-streak-card");
