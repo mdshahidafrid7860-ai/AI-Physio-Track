@@ -1,4 +1,4 @@
-const CACHE_NAME = "physiotrack-v6"
+const CACHE_NAME = "physiotrack-v8";
 const APP_ASSETS = [
   "./",
   "./index.html",
