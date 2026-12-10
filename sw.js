@@ -1,4 +1,4 @@
-const CACHE_NAME = "physiotrack-v12";
+const CACHE_NAME = "physiotrack-cache";
 const APP_ASSETS = [
   "./",
   "./index.html",
@@ -43,12 +43,11 @@ self.addEventListener("activate", (event) => {
 });
 
 self.addEventListener("fetch", (event) => {
+  if (event.request.method !== "GET") return;
   const url = event.request.url;
-  if (
-    url.includes("cdn.jsdelivr.net") ||
-    url.includes("storage.googleapis.com") ||
-    APP_ASSETS.some((asset) => url.endsWith(asset.replace("./", "/")))
-  ) {
+
+  // 1. Heavy MediaPipe models & WASM: Cache-First for instant camera startup
+  if (url.includes("cdn.jsdelivr.net") || url.includes("storage.googleapis.com")) {
     event.respondWith(
       caches.match(event.request).then((cached) => {
         if (cached) return cached;
@@ -60,6 +59,22 @@ self.addEventListener("fetch", (event) => {
           return res;
         });
       })
+    );
+    return;
+  }
+
+  // 2. Your app files (HTML, JS, JSON): Network-First so updates appear without bumping CACHE_NAME
+  if (url.startsWith(self.location.origin)) {
+    event.respondWith(
+      fetch(event.request, { cache: "no-cache" })
+        .then((res) => {
+          if (res && res.status === 200) {
+            const copy = res.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+          }
+          return res;
+        })
+        .catch(() => caches.match(event.request))
     );
   }
 });
