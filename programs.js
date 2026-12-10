@@ -1,4 +1,4 @@
-// programs.js - Clinician Exercise Prescription & Patient Assigned Program Loader
+// programs.js - Safe Clinician Prescription & Patient Assigned Program Loader
 import { getApps } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
 import {
@@ -19,7 +19,6 @@ import {
     ".pt-uid-bar button{width:auto!important;min-height:34px;padding:0 10px;font-size:.8rem}" +
     ".pt-prog-list{display:flex;flex-direction:column;gap:10px;margin-top:10px}" +
     ".pt-prog-item{background:var(--navy);border:1px solid var(--line);border-left:4px solid var(--teal);border-radius:12px;padding:12px}" +
-    ".pt-prog-top{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}" +
     ".pt-prog-title{font-weight:700;font-size:.98rem}" +
     ".pt-prog-meta{color:var(--muted);font-size:.84rem;margin-top:4px}" +
     ".pt-prog-note{color:var(--amber);font-size:.83rem;margin-top:6px}" +
@@ -37,9 +36,7 @@ import {
       : String(Date.now()) + Math.random().toString(16).slice(2);
   }
 
-  // =========================================================================
-  // 1. RESILIENT LOAD EXERCISE HANDLER (EXACT + PARTIAL MATCH & TAB SWITCH)
-  // =========================================================================
+  // Load prescribed exercise ONLY when the user clicks "Load Exercise"
   function loadAssignedExercise(exName, sideLabel, repsGoal) {
     var catSel = document.getElementById("category");
     var exSel = document.getElementById("exercise");
@@ -47,7 +44,9 @@ import {
     var targetSel = document.getElementById("target");
     if (!catSel || !exSel) return false;
 
-    var cleanTarget = (exName || "").trim().toLowerCase();
+    // Strip "Category — " prefix if stored with category name
+    var rawName = (exName || "").indexOf(" — ") !== -1 ? exName.split(" — ")[1] : exName;
+    var cleanTarget = (rawName || "").trim().toLowerCase();
     var matchedCat = null;
     var matchedExVal = null;
 
@@ -63,7 +62,7 @@ import {
       var partial = opts.find(function (o) {
         var t = o.textContent.trim().toLowerCase();
         var base = t.split(" (")[0];
-        return t.indexOf(cleanTarget) !== -1 || cleanTarget.indexOf(base) !== -1;
+        return t.indexOf(cleanTarget) !== -1 || (base.length > 3 && cleanTarget.indexOf(base) !== -1);
       });
 
       if (exact || partial) {
@@ -74,24 +73,21 @@ import {
     }
 
     if (!matchedCat || matchedExVal === null) {
-      alert("Exercise \"" + exName + "\" was not found in the exercise library.");
+      alert("Exercise \"" + rawName + "\" was not found in the library.");
       return false;
     }
 
-    // Apply Category & Exercise
     catSel.value = matchedCat;
     catSel.dispatchEvent(new Event("change"));
     exSel.value = matchedExVal;
     exSel.dispatchEvent(new Event("change"));
 
-    // Apply Side (Right = "1", Left = "0")
     if (sideSel && sideLabel) {
       var isLeft = String(sideLabel).toLowerCase().indexOf("left") !== -1;
       sideSel.value = isLeft ? "0" : "1";
       sideSel.dispatchEvent(new Event("change"));
     }
 
-    // Apply Rep Goal (supports standard or custom rep counts)
     if (targetSel && repsGoal) {
       var repNum = parseInt(repsGoal, 10);
       if (repNum > 0) {
@@ -108,7 +104,6 @@ import {
       }
     }
 
-    // Reset previous reps & jump to Exercise tab
     var resetBtn = document.getElementById("resetBtn");
     if (resetBtn) resetBtn.click();
 
@@ -118,18 +113,9 @@ import {
       var exTabBtn = document.querySelector('.pt-nav button[data-tab="exercise"]');
       if (exTabBtn) exTabBtn.click();
     }
-
-    var msgEl = document.getElementById("msg");
-    if (msgEl) {
-      msgEl.textContent = "Loaded prescribed exercise: " + exName;
-      msgEl.className = "ok";
-    }
     return true;
   }
 
-  // =========================================================================
-  // 2. PROGRAM CARD UI (PATIENT ASSIGNED LIST + PHYSIO PRESCRIPTION PANEL)
-  // =========================================================================
   var progCard = document.createElement("div");
   progCard.className = "card pt-prog-card";
   progCard.innerHTML =
@@ -140,15 +126,13 @@ import {
       '<button type="button" id="ptCopyUidBtn">Copy ID</button>' +
     '</div>' +
     '<div class="pt-prog-list" id="ptProgList"></div>' +
-
-    // Clinician Prescription Form (visible only to users with role === "physio")
     '<div class="pt-rx-form" id="ptPhysioRxBox" style="display:none">' +
       '<h3 style="margin:0 0 6px;font-size:1rem;color:var(--teal)">Assign Exercise to Patient (Clinician)</h3>' +
       '<div class="pt-rx-grid">' +
         '<div><label>Patient UID</label><input id="ptRxPatientUid" placeholder="Paste patient ID here"></div>' +
-        '<div><label>Select Exercise</label><select id="ptRxExSelect"></select></div>' +
+        '<div><label>Exercise Name</label><input id="ptRxExInput" list="ptRxExDatalist" placeholder="Type or pick exercise"><datalist id="ptRxExDatalist"></datalist></div>' +
         '<div><label>Target Side</label><select id="ptRxSide"><option value="Right">Right Side</option><option value="Left">Left Side</option><option value="Both">Both Sides</option></select></div>' +
-        '<div><label>Sets &times; Reps</label><div style="display:grid;grid-template-columns:1fr 1fr;gap:6px"><input id="ptRxSets" type="number" value="3" min="1" max="10" placeholder="Sets"><input id="ptRxReps" type="number" value="10" min="1" max="50" placeholder="Reps"></div></div>' +
+        '<div><label>Sets &times; Reps</label><div style="display:grid;grid-template-columns:1fr 1fr;gap:6px"><input id="ptRxSets" type="number" value="3" min="1" max="10"><input id="ptRxReps" type="number" value="10" min="1" max="50"></div></div>' +
       '</div>' +
       '<div style="margin-bottom:8px"><label>Clinical Notes / Precautions</label><input id="ptRxNotes" placeholder="e.g., Pain-free range only, pause 2s at top"></div>' +
       '<button type="button" id="ptRxAssignBtn" class="main full">Assign Exercise to Patient</button>' +
@@ -158,30 +142,24 @@ import {
   var wrap = document.querySelector(".wrap");
   if (wrap) wrap.appendChild(progCard);
 
-  // Populate clinician exercise dropdown from main library
-  function populateClinicianExercises() {
-    var rxSel = document.getElementById("ptRxExSelect");
-    var catSel = document.getElementById("category");
+  // Populate datalist safely from currently visible options without triggering change events
+  function syncDatalist() {
+    var dl = document.getElementById("ptRxExDatalist");
     var exSel = document.getElementById("exercise");
-    if (!rxSel || !catSel || !exSel || rxSel.options.length > 0) return;
-
-    var origCat = catSel.value;
-    Array.from(catSel.options).forEach(function (cOpt) {
-      catSel.value = cOpt.value;
-      catSel.dispatchEvent(new Event("change"));
-      Array.from(exSel.options).forEach(function (eOpt) {
-        var opt = document.createElement("option");
-        opt.value = eOpt.textContent;
-        opt.textContent = cOpt.value + " — " + eOpt.textContent;
-        rxSel.appendChild(opt);
-      });
+    if (!dl || !exSel) return;
+    Array.from(exSel.options).forEach(function (opt) {
+      var val = opt.textContent.trim();
+      if (!Array.from(dl.options).some(function (d) { return d.value === val; })) {
+        var o = document.createElement("option");
+        o.value = val;
+        dl.appendChild(o);
+      }
     });
-    catSel.value = origCat;
-    catSel.dispatchEvent(new Event("change"));
   }
-  setTimeout(populateClinicianExercises, 300);
+  var exSelEl = document.getElementById("exercise");
+  if (exSelEl) exSelEl.addEventListener("change", syncDatalist);
+  setTimeout(syncDatalist, 400);
 
-  // Copy Patient UID button
   document.getElementById("ptCopyUidBtn").addEventListener("click", function () {
     var code = document.getElementById("ptMyUid").textContent;
     if (navigator.clipboard && code) {
@@ -192,17 +170,16 @@ import {
     }
   });
 
-  // Delegate clicks on "Load Exercise" and "Remove" buttons inside the assigned list
   progCard.addEventListener("click", async function (e) {
     var loadBtn = e.target.closest(".pt-load-ex-btn");
     if (loadBtn) {
-      var exName = loadBtn.getAttribute("data-ex") || "";
-      var side = loadBtn.getAttribute("data-side") || "Right";
-      var reps = loadBtn.getAttribute("data-reps") || "10";
-      loadAssignedExercise(exName, side, reps);
+      loadAssignedExercise(
+        loadBtn.getAttribute("data-ex") || "",
+        loadBtn.getAttribute("data-side") || "Right",
+        loadBtn.getAttribute("data-reps") || "10"
+      );
       return;
     }
-
     var delBtn = e.target.closest(".pt-del-rx-btn");
     if (delBtn) {
       var docId = delBtn.getAttribute("data-id");
@@ -212,19 +189,18 @@ import {
     }
   });
 
-  // Clinician Assign Exercise button
   document.getElementById("ptRxAssignBtn").addEventListener("click", async function () {
     if (!auth.currentUser) return;
     var pUid = document.getElementById("ptRxPatientUid").value.trim();
-    var exName = document.getElementById("ptRxExSelect").value;
+    var exName = document.getElementById("ptRxExInput").value.trim();
     var side = document.getElementById("ptRxSide").value;
     var sets = parseInt(document.getElementById("ptRxSets").value, 10) || 3;
     var reps = parseInt(document.getElementById("ptRxReps").value, 10) || 10;
     var notes = document.getElementById("ptRxNotes").value.trim();
     var msg = document.getElementById("ptRxMsg");
 
-    if (!pUid) {
-      msg.textContent = "Please paste the patient's UID first.";
+    if (!pUid || !exName) {
+      msg.textContent = "Enter both Patient UID and Exercise Name.";
       msg.style.color = "var(--red)";
       return;
     }
@@ -244,14 +220,11 @@ import {
       msg.style.color = "var(--teal)";
       document.getElementById("ptRxNotes").value = "";
     } catch (err) {
-      msg.textContent = "Error assigning exercise: " + err.message;
+      msg.textContent = "Error: " + err.message;
       msg.style.color = "var(--red)";
     }
   });
 
-  // =========================================================================
-  // 3. REAL-TIME FIRESTORE SYNC FOR ASSIGNED PROGRAMS & PHYSIO ROLE
-  // =========================================================================
   var unsubPrograms = null;
 
   onAuthStateChanged(auth, async function (user) {
@@ -274,29 +247,26 @@ import {
     document.getElementById("ptMyUid").textContent = user.uid;
     subEl.textContent = "Tap Load Exercise to configure the camera tracker automatically.";
 
-    // Check if current user is a Physiotherapist
     var isPhysio = false;
     try {
       var roleSnap = await getDoc(doc(db, "roles", user.uid));
       isPhysio = roleSnap.exists() && roleSnap.data().role === "physio";
     } catch (e) {}
     rxBox.style.display = isPhysio ? "block" : "none";
-    if (isPhysio) populateClinicianExercises();
 
-    // Listen to programs assigned to this patient (or assigned by this physio)
     var q = isPhysio
       ? query(collection(db, "programs"), where("physioId", "==", user.uid))
       : query(collection(db, "programs"), where("patientId", "==", user.uid));
 
     unsubPrograms = onSnapshot(q, function (snap) {
       if (snap.empty) {
-        listEl.innerHTML = '<p class="small">' + (isPhysio ? "No exercises assigned yet. Use the form below to prescribe exercises to a patient." : "No exercises assigned yet. Share your Patient ID above with your physiotherapist.") + '</p>';
+        listEl.innerHTML = '<p class="small">' + (isPhysio ? "No exercises assigned yet." : "No exercises assigned yet. Share your Patient ID above with your physiotherapist.") + '</p>';
         return;
       }
 
       listEl.innerHTML = snap.docs.map(function (d) {
         var item = d.data();
-        var exTitle = item.exercise || item.name || "Prescribed Exercise";
+        var exTitle = item.exercise || item.exerciseName || item.title || item.name || "Prescribed Exercise";
         var sideVal = item.side || "Right";
         var repsVal = item.reps || 10;
         var setsVal = item.sets || 3;
@@ -304,12 +274,8 @@ import {
 
         return (
           '<div class="pt-prog-item">' +
-            '<div class="pt-prog-top">' +
-              '<div>' +
-                '<div class="pt-prog-title">' + exTitle + '</div>' +
-                '<div class="pt-prog-meta">' + setsVal + ' sets &times; ' + repsVal + ' reps &middot; ' + sideVal + ' side' + (isPhysio ? ' &middot; Patient: ' + (item.patientId || "").slice(0, 8) + '…' : '') + '</div>' +
-              '</div>' +
-            '</div>' +
+            '<div class="pt-prog-title">' + exTitle + '</div>' +
+            '<div class="pt-prog-meta">' + setsVal + ' sets &times; ' + repsVal + ' reps &middot; ' + sideVal + ' side</div>' +
             (item.notes ? '<div class="pt-prog-note">Note: ' + item.notes + '</div>' : '') +
             '<div class="pt-prog-actions">' +
               '<button type="button" class="main pt-load-ex-btn" data-ex="' + safeExAttr + '" data-side="' + sideVal + '" data-reps="' + repsVal + '">Load Exercise</button>' +
