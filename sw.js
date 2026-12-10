@@ -3,6 +3,7 @@ const APP_ASSETS = [
   "./",
   "./index.html",
   "./manifest.json",
+  "./stretch.js"
   "./privacy.html",
   "./assess.js",
   "./assess-pro.js",
