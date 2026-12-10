@@ -1,8 +1,8 @@
-// programs.js - Safe Clinician Prescription & Patient Assigned Program Loader
+// programs.js - Restored PT Patient Selector, Patient Assigned Program & Working Load Exercise
 import { getApps } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
 import {
-  getFirestore, doc, getDoc, setDoc, deleteDoc, collection, query, where, onSnapshot
+  getFirestore, doc, getDoc, getDocs, setDoc, deleteDoc, collection, query, where, onSnapshot
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 
 (function () {
@@ -36,7 +36,9 @@ import {
       : String(Date.now()) + Math.random().toString(16).slice(2);
   }
 
-  // Load prescribed exercise ONLY when the user clicks "Load Exercise"
+  // =========================================================================
+  // 1. RESILIENT LOAD EXERCISE HANDLER (EXACT + PARTIAL MATCH & TAB SWITCH)
+  // =========================================================================
   function loadAssignedExercise(exName, sideLabel, repsGoal) {
     var catSel = document.getElementById("category");
     var exSel = document.getElementById("exercise");
@@ -44,7 +46,6 @@ import {
     var targetSel = document.getElementById("target");
     if (!catSel || !exSel) return false;
 
-    // Strip "Category — " prefix if stored with category name
     var rawName = (exName || "").indexOf(" — ") !== -1 ? exName.split(" — ")[1] : exName;
     var cleanTarget = (rawName || "").trim().toLowerCase();
     var matchedCat = null;
@@ -113,26 +114,60 @@ import {
       var exTabBtn = document.querySelector('.pt-nav button[data-tab="exercise"]');
       if (exTabBtn) exTabBtn.click();
     }
+
+    var msgEl = document.getElementById("msg");
+    if (msgEl) {
+      msgEl.textContent = "Loaded prescribed exercise: " + rawName;
+      msgEl.className = "ok";
+    }
     return true;
   }
 
+  // =========================================================================
+  // 2. PROGRAM CARD UI (PATIENT VIEW + PT PATIENT SELECTOR MENU)
+  // =========================================================================
   var progCard = document.createElement("div");
   progCard.className = "card pt-prog-card";
   progCard.innerHTML =
     '<h2 style="margin:0 0 4px;font-size:1.1rem">Assigned Rehabilitation Program</h2>' +
     '<p class="small" id="ptProgSub">Sign in to view exercises assigned by your physiotherapist.</p>' +
     '<div class="pt-uid-bar" id="ptUidBar" style="display:none">' +
-      '<span>Your Patient ID: <code id="ptMyUid"></code></span>' +
+      '<span>Your ID: <code id="ptMyUid"></code></span>' +
       '<button type="button" id="ptCopyUidBtn">Copy ID</button>' +
     '</div>' +
     '<div class="pt-prog-list" id="ptProgList"></div>' +
+
+    // Clinician Prescription Form with Patient Selector Menu
     '<div class="pt-rx-form" id="ptPhysioRxBox" style="display:none">' +
       '<h3 style="margin:0 0 6px;font-size:1rem;color:var(--teal)">Assign Exercise to Patient (Clinician)</h3>' +
       '<div class="pt-rx-grid">' +
-        '<div><label>Patient UID</label><input id="ptRxPatientUid" placeholder="Paste patient ID here"></div>' +
-        '<div><label>Exercise Name</label><input id="ptRxExInput" list="ptRxExDatalist" placeholder="Type or pick exercise"><datalist id="ptRxExDatalist"></datalist></div>' +
-        '<div><label>Target Side</label><select id="ptRxSide"><option value="Right">Right Side</option><option value="Left">Left Side</option><option value="Both">Both Sides</option></select></div>' +
-        '<div><label>Sets &times; Reps</label><div style="display:grid;grid-template-columns:1fr 1fr;gap:6px"><input id="ptRxSets" type="number" value="3" min="1" max="10"><input id="ptRxReps" type="number" value="10" min="1" max="50"></div></div>' +
+        '<div>' +
+          '<label for="ptRxPatientSel">Select Patient</label>' +
+          '<select id="ptRxPatientSel"><option value="">Loading patients…</option></select>' +
+        '</div>' +
+        '<div>' +
+          '<label for="ptRxPatientUid">Or Enter Patient ID</label>' +
+          '<input id="ptRxPatientUid" placeholder="Auto-filled or paste ID">' +
+        '</div>' +
+        '<div>' +
+          '<label for="ptRxCatSel">Exercise Category</label>' +
+          '<select id="ptRxCatSel"></select>' +
+        '</div>' +
+        '<div>' +
+          '<label for="ptRxExSel">Select Exercise</label>' +
+          '<select id="ptRxExSel"></select>' +
+        '</div>' +
+        '<div>' +
+          '<label for="ptRxSide">Target Side</label>' +
+          '<select id="ptRxSide"><option value="Right">Right Side</option><option value="Left">Left Side</option><option value="Both">Both Sides</option></select>' +
+        '</div>' +
+        '<div>' +
+          '<label>Sets &times; Reps</label>' +
+          '<div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">' +
+            '<input id="ptRxSets" type="number" value="3" min="1" max="10" placeholder="Sets">' +
+            '<input id="ptRxReps" type="number" value="10" min="1" max="50" placeholder="Reps">' +
+          '</div>' +
+        '</div>' +
       '</div>' +
       '<div style="margin-bottom:8px"><label>Clinical Notes / Precautions</label><input id="ptRxNotes" placeholder="e.g., Pain-free range only, pause 2s at top"></div>' +
       '<button type="button" id="ptRxAssignBtn" class="main full">Assign Exercise to Patient</button>' +
@@ -142,23 +177,82 @@ import {
   var wrap = document.querySelector(".wrap");
   if (wrap) wrap.appendChild(progCard);
 
-  // Populate datalist safely from currently visible options without triggering change events
-  function syncDatalist() {
-    var dl = document.getElementById("ptRxExDatalist");
-    var exSel = document.getElementById("exercise");
-    if (!dl || !exSel) return;
-    Array.from(exSel.options).forEach(function (opt) {
-      var val = opt.textContent.trim();
-      if (!Array.from(dl.options).some(function (d) { return d.value === val; })) {
-        var o = document.createElement("option");
-        o.value = val;
-        dl.appendChild(o);
-      }
+  // Sync Patient Selector dropdown -> Patient UID input & filter assigned list
+  var ptPatientSel = document.getElementById("ptRxPatientSel");
+  var ptPatientUidInput = document.getElementById("ptRxPatientUid");
+  ptPatientSel.addEventListener("change", function () {
+    if (ptPatientSel.value) {
+      ptPatientUidInput.value = ptPatientSel.value;
+    }
+  });
+
+  // Build PT Category & Exercise dropdowns without disturbing the main Exercise tab
+  var EXERCISE_CATALOG = {
+    "Shoulder": ["Shoulder flexion (arm forward)", "Shoulder abduction (arm to side)", "Scaption (arm at 45° angle)", "Overhead reach (both arms)", "Shoulder extension (arm behind)", "Wall slide / overhead press", "Front raise (to shoulder height)", "Lateral raise (to shoulder height)"],
+    "Elbow & Forearm": ["Elbow flexion (bicep curl)", "Elbow extension (straightening)", "Overhead triceps extension", "Hammer curl (neutral grip)", "Shoulder-height elbow bend"],
+    "Hip & Pelvis": ["Hip flexion (standing knee raise)", "High knee march", "Hip abduction (leg to side)", "Hip extension (leg behind)", "Standing hip hinge (good morning)", "Glute bridge (floor side view)", "Straight leg raise (lying)"],
+    "Knee & Ankle": ["Knee flexion (standing hamstring curl)", "Seated knee extension", "Terminal knee extension (TKE)", "Heel slide (lying knee bend)", "Step-up knee drive", "Standing calf raise", "Seated ankle plantarflexion"],
+    "Squats & Lunges": ["Mini squat (shallow)", "Bodyweight squat (parallel)", "Chair sit-to-stand", "Wall sit transition", "Forward lunge", "Reverse lunge", "Split squat", "Sumo / wide squat"],
+    "Trunk & Spine": ["Standing trunk forward bend", "Standing back extension", "Standing side bend", "Trunk lateral reach", "Bird-dog hip & knee extend", "Cat-cow pelvic/trunk tilt", "Supine crunch / curl-up"],
+    "Upper Back & Posture": ["Shoulder blade squeeze (row)", "Y-raise (lower trapezius)", "W-to-Y overhead press", "Postural chest opener"],
+    "Balance & Mobility": ["Single-leg knee lift hold", "Dynamic hamstring sweep", "Jumping jack arm raise", "Step-back reach overhead"]
+  };
+
+  var rxCatSel = document.getElementById("ptRxCatSel");
+  var rxExSel = document.getElementById("ptRxExSel");
+  Object.keys(EXERCISE_CATALOG).forEach(function (cat) {
+    var opt = document.createElement("option");
+    opt.value = cat; opt.textContent = cat;
+    rxCatSel.appendChild(opt);
+  });
+  function updateRxExercises() {
+    rxExSel.innerHTML = "";
+    (EXERCISE_CATALOG[rxCatSel.value] || []).forEach(function (name) {
+      var opt = document.createElement("option");
+      opt.value = name; opt.textContent = name;
+      rxExSel.appendChild(opt);
     });
   }
-  var exSelEl = document.getElementById("exercise");
-  if (exSelEl) exSelEl.addEventListener("change", syncDatalist);
-  setTimeout(syncDatalist, 400);
+  rxCatSel.addEventListener("change", updateRxExercises);
+  updateRxExercises();
+
+  // Populate Patient Dropdown from Firestore users/patients collections
+  async function loadPatientMenu(physioUid) {
+    var found = new Map();
+    var collectionsToCheck = ["users", "patients", "clinic_patients"];
+    for (var i = 0; i < collectionsToCheck.length; i++) {
+      try {
+        var snap = await getDocs(collection(db, collectionsToCheck[i]));
+        snap.forEach(function (d) {
+          var data = d.data() || {};
+          var pId = data.uid || data.patientUid || data.patientId || d.id;
+          if (!pId || pId === physioUid) return;
+          if (data.role === "physio" || data.role === "clinician") return;
+          var label = data.name || data.displayName || data.fullName || data.email || ("Patient " + pId.slice(0, 6));
+          if (!found.has(pId)) {
+            found.set(pId, label + (data.email && data.name ? " (" + data.email + ")" : ""));
+          }
+        });
+      } catch (e) {}
+    }
+
+    ptPatientSel.innerHTML = "";
+    if (found.size === 0) {
+      ptPatientSel.innerHTML = '<option value="">No registered patients found — enter ID manually</option>';
+      return;
+    }
+    var defOpt = document.createElement("option");
+    defOpt.value = "";
+    defOpt.textContent = "-- Choose a Patient (" + found.size + ") --";
+    ptPatientSel.appendChild(defOpt);
+
+    found.forEach(function (label, id) {
+      var opt = document.createElement("option");
+      opt.value = id;
+      opt.textContent = label;
+      ptPatientSel.appendChild(opt);
+    });
+  }
 
   document.getElementById("ptCopyUidBtn").addEventListener("click", function () {
     var code = document.getElementById("ptMyUid").textContent;
@@ -191,16 +285,16 @@ import {
 
   document.getElementById("ptRxAssignBtn").addEventListener("click", async function () {
     if (!auth.currentUser) return;
-    var pUid = document.getElementById("ptRxPatientUid").value.trim();
-    var exName = document.getElementById("ptRxExInput").value.trim();
+    var pUid = (ptPatientUidInput.value || ptPatientSel.value || "").trim();
+    var exName = rxExSel.value;
     var side = document.getElementById("ptRxSide").value;
     var sets = parseInt(document.getElementById("ptRxSets").value, 10) || 3;
     var reps = parseInt(document.getElementById("ptRxReps").value, 10) || 10;
     var notes = document.getElementById("ptRxNotes").value.trim();
     var msg = document.getElementById("ptRxMsg");
 
-    if (!pUid || !exName) {
-      msg.textContent = "Enter both Patient UID and Exercise Name.";
+    if (!pUid) {
+      msg.textContent = "Please select a patient from the menu or enter their ID.";
       msg.style.color = "var(--red)";
       return;
     }
@@ -208,6 +302,8 @@ import {
     try {
       await setDoc(doc(db, "programs", uid()), {
         patientId: pUid,
+        patientUid: pUid,
+        userId: pUid,
         physioId: auth.currentUser.uid,
         exercise: exName,
         side: side,
@@ -225,7 +321,27 @@ import {
     }
   });
 
+  // =========================================================================
+  // 3. REAL-TIME FIRESTORE SYNC (SUPPORTS ALL PATIENT ID & PROGRAM FORMATS)
+  // =========================================================================
   var unsubPrograms = null;
+
+  async function checkIsPhysio(user) {
+    var rolePaths = [
+      doc(db, "roles", user.uid),
+      doc(db, "users", user.uid)
+    ];
+    for (var i = 0; i < rolePaths.length; i++) {
+      try {
+        var snap = await getDoc(rolePaths[i]);
+        if (snap.exists()) {
+          var r = (snap.data().role || snap.data().userType || "").toLowerCase();
+          if (r === "physio" || r === "physiotherapist" || r === "clinician" || r === "doctor") return true;
+        }
+      } catch (e) {}
+    }
+    return false;
+  }
 
   onAuthStateChanged(auth, async function (user) {
     var subEl = document.getElementById("ptProgSub");
@@ -247,39 +363,70 @@ import {
     document.getElementById("ptMyUid").textContent = user.uid;
     subEl.textContent = "Tap Load Exercise to configure the camera tracker automatically.";
 
-    var isPhysio = false;
-    try {
-      var roleSnap = await getDoc(doc(db, "roles", user.uid));
-      isPhysio = roleSnap.exists() && roleSnap.data().role === "physio";
-    } catch (e) {}
+    var isPhysio = await checkIsPhysio(user);
     rxBox.style.display = isPhysio ? "block" : "none";
+    if (isPhysio) {
+      loadPatientMenu(user.uid);
+    }
 
-    var q = isPhysio
-      ? query(collection(db, "programs"), where("physioId", "==", user.uid))
-      : query(collection(db, "programs"), where("patientId", "==", user.uid));
+    // Listen to programs collection and match any patient ID field or embedded exercises array
+    unsubPrograms = onSnapshot(collection(db, "programs"), function (snap) {
+      var cards = [];
 
-    unsubPrograms = onSnapshot(q, function (snap) {
-      if (snap.empty) {
-        listEl.innerHTML = '<p class="small">' + (isPhysio ? "No exercises assigned yet." : "No exercises assigned yet. Share your Patient ID above with your physiotherapist.") + '</p>';
+      snap.docs.forEach(function (d) {
+        var item = d.data() || {};
+        var targetPatient = item.patientId || item.patientUid || item.userId || d.id;
+        var assignedBy = item.physioId || item.clinicianId || "";
+
+        var isForThisPatient = targetPatient === user.uid;
+        var isByThisPhysio = isPhysio && (assignedBy === user.uid || !assignedBy);
+
+        if (!isForThisPatient && !isByThisPhysio) return;
+
+        // Format A: Document contains an `exercises` array
+        if (Array.isArray(item.exercises)) {
+          item.exercises.forEach(function (exObj) {
+            cards.push({
+              docId: d.id,
+              canDelete: false,
+              patientLabel: targetPatient,
+              title: exObj.exercise || exObj.name || "Prescribed Exercise",
+              side: exObj.side || "Right",
+              reps: exObj.reps || 10,
+              sets: exObj.sets || 3,
+              notes: exObj.notes || item.notes || ""
+            });
+          });
+        } else {
+          // Format B: One document per prescribed exercise
+          cards.push({
+            docId: d.id,
+            canDelete: isPhysio,
+            patientLabel: targetPatient,
+            title: item.exercise || item.exerciseName || item.title || item.name || "Prescribed Exercise",
+            side: item.side || "Right",
+            reps: item.reps || 10,
+            sets: item.sets || 3,
+            notes: item.notes || ""
+          });
+        }
+      });
+
+      if (!cards.length) {
+        listEl.innerHTML = '<p class="small">' + (isPhysio ? "No exercises assigned yet. Select a patient below to assign exercises." : "No exercises assigned yet. Share your Patient ID above with your physiotherapist.") + '</p>';
         return;
       }
 
-      listEl.innerHTML = snap.docs.map(function (d) {
-        var item = d.data();
-        var exTitle = item.exercise || item.exerciseName || item.title || item.name || "Prescribed Exercise";
-        var sideVal = item.side || "Right";
-        var repsVal = item.reps || 10;
-        var setsVal = item.sets || 3;
-        var safeExAttr = exTitle.replace(/"/g, "&quot;");
-
+      listEl.innerHTML = cards.map(function (c) {
+        var safeExAttr = c.title.replace(/"/g, "&quot;");
         return (
           '<div class="pt-prog-item">' +
-            '<div class="pt-prog-title">' + exTitle + '</div>' +
-            '<div class="pt-prog-meta">' + setsVal + ' sets &times; ' + repsVal + ' reps &middot; ' + sideVal + ' side</div>' +
-            (item.notes ? '<div class="pt-prog-note">Note: ' + item.notes + '</div>' : '') +
+            '<div class="pt-prog-title">' + c.title + '</div>' +
+            '<div class="pt-prog-meta">' + c.sets + ' sets &times; ' + c.reps + ' reps &middot; ' + c.side + ' side' + (isPhysio ? ' &middot; Patient: ' + String(c.patientLabel).slice(0, 8) + '…' : '') + '</div>' +
+            (c.notes ? '<div class="pt-prog-note">Note: ' + c.notes + '</div>' : '') +
             '<div class="pt-prog-actions">' +
-              '<button type="button" class="main pt-load-ex-btn" data-ex="' + safeExAttr + '" data-side="' + sideVal + '" data-reps="' + repsVal + '">Load Exercise</button>' +
-              (isPhysio ? '<button type="button" class="danger pt-del-rx-btn" data-id="' + d.id + '" style="width:auto;padding:0 12px">Remove</button>' : '') +
+              '<button type="button" class="main pt-load-ex-btn" data-ex="' + safeExAttr + '" data-side="' + c.side + '" data-reps="' + c.reps + '">Load Exercise</button>' +
+              (c.canDelete ? '<button type="button" class="danger pt-del-rx-btn" data-id="' + c.docId + '" style="width:auto;padding:0 12px">Remove</button>' : '') +
             '</div>' +
           '</div>'
         );
