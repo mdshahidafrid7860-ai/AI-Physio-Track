@@ -1,4 +1,4 @@
-// programs.js - 7-Day Adherence Strip + Daily Rehab Playlist Timeline & Clinician Prescription Console
+// programs.js - Real Patient Names (Auto-Directory Sync + Individual User Lookup + Rename)
 import { getApps } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
 import {
@@ -22,7 +22,6 @@ import {
   var css = document.createElement("style");
   css.textContent =
     ".pt-prog-card{margin-top:16px}" +
-    /* 7-Day Adherence Strip */
     ".pt-week-strip{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;margin:12px 0}" +
     ".pt-day-pill{background:var(--navy);border:1px solid var(--line);border-radius:12px;padding:7px 2px;display:flex;flex-direction:column;align-items:center;gap:5px;font-size:.76rem;font-weight:700;color:var(--muted)}" +
     ".pt-day-pill .pt-day-dot{width:24px;height:24px;border-radius:50%;border:1.5px solid var(--line);display:grid;place-items:center;font-size:.72rem;color:transparent}" +
@@ -34,7 +33,6 @@ import {
     ".pt-day-pill.today.done .pt-day-dot{background:var(--teal);border-color:var(--teal);color:#042622}" +
     ".pt-day-sub{font-size:.62rem;line-height:1;height:9px;color:var(--teal)}" +
 
-    /* Playlist Hero Card (Progress Ring + Start Next) */
     ".pt-hero-box{display:flex;align-items:center;gap:14px;background:var(--navy);border:1px solid var(--line);border-radius:14px;padding:14px;margin:10px 0 16px}" +
     ".pt-ring-wrap{position:relative;width:78px;height:78px;flex-shrink:0;display:grid;place-items:center}" +
     ".pt-ring-wrap svg{width:78px;height:78px;transform:rotate(-90deg)}" +
@@ -48,7 +46,6 @@ import {
     ".pt-hero-eta{font-size:.82rem;color:var(--muted);margin:0 0 8px}" +
     ".pt-hero-btn{min-height:38px!important;font-size:.85rem!important;padding:0 12px!important}" +
 
-    /* Connected Step Timeline */
     ".pt-timeline{display:flex;flex-direction:column;gap:12px;margin-top:8px}" +
     ".pt-step-row{display:flex;gap:12px;align-items:stretch}" +
     ".pt-step-rail{display:flex;flex-direction:column;align-items:center;width:28px;flex-shrink:0}" +
@@ -59,7 +56,6 @@ import {
     ".pt-step-row.is-done .pt-step-line{background:#34d399}" +
     ".pt-step-row.is-next .pt-step-num{border-color:var(--teal);color:var(--teal);box-shadow:0 0 10px rgba(45,212,191,.35)}" +
 
-    /* Step Cards */
     ".pt-step-card{flex:1;background:var(--navy);border:1px solid var(--line);border-radius:14px;padding:12px;transition:border-color .2s,box-shadow .2s}" +
     ".pt-step-row.is-done .pt-step-card{border-color:rgba(52,211,153,.3);background:rgba(52,211,153,.05)}" +
     ".pt-step-row.is-next .pt-step-card{border:1.5px solid var(--teal);box-shadow:0 0 18px rgba(45,212,191,.16);background:rgba(45,212,191,.06)}" +
@@ -75,7 +71,6 @@ import {
     ".pt-step-actions{display:flex;gap:8px;margin-top:10px}" +
     ".pt-step-actions button{min-height:40px;font-size:.88rem}" +
 
-    /* Collapsible Patient ID & Clinician Form */
     ".pt-share-details{margin-top:16px;border-top:1px solid var(--line);padding-top:10px}" +
     ".pt-share-details summary{cursor:pointer;font-size:.84rem;color:var(--muted);text-align:center}" +
     ".pt-uid-pill{display:flex;justify-content:space-between;align-items:center;gap:8px;background:var(--navy);border:1px solid var(--line);border-radius:10px;padding:8px 12px;margin-top:8px;font-size:.82rem}" +
@@ -105,24 +100,48 @@ import {
       : String(Date.now()) + Math.random().toString(16).slice(2);
   }
 
-  function formatReadableName(data, fallbackId) {
-    if (data) {
-      var n = (data.name || data.fullName || data.displayName || data.patientName || "").trim();
-      if (n) return n;
-      if (data.email && data.email.indexOf("@") !== -1) {
-        var prefix = data.email.split("@")[0].replace(/[._-]+/g, " ");
-        return prefix.replace(/\b\w/g, function (c) { return c.toUpperCase(); });
-      }
+  // Extract real human name from any user/profile document structure
+  function extractExplicitName(data) {
+    if (!data || typeof data !== "object") return "";
+    var nested = data.profile || data.user || data.details || {};
+    var combinedFirstLast = [
+      data.firstName || nested.firstName || "",
+      data.lastName || nested.lastName || ""
+    ].join(" ").trim();
+
+    var raw = (
+      data.name ||
+      data.fullName ||
+      data.displayName ||
+      data.patientName ||
+      data.userName ||
+      data.username ||
+      nested.name ||
+      nested.fullName ||
+      nested.displayName ||
+      combinedFirstLast ||
+      ""
+    ).trim();
+
+    if (raw && !/^patient\s*\(/i.test(raw)) return raw;
+
+    var email = (data.email || data.patientEmail || nested.email || "").trim();
+    if (email && email.indexOf("@") !== -1) {
+      var prefix = email.split("@")[0].replace(/[._-]+/g, " ");
+      return prefix.replace(/\b\w/g, function (c) { return c.toUpperCase(); });
     }
+    return "";
+  }
+
+  function formatReadableName(data, fallbackId) {
+    var explicit = extractExplicitName(data);
+    if (explicit) return explicit;
     return "Patient (" + String(fallbackId).slice(0, 6) + ")";
   }
 
   function getSessionHistory() {
-    try {
-      return JSON.parse(localStorage.getItem(HISTORY_KEY) || "[]");
-    } catch (e) {
-      return [];
-    }
+    try { return JSON.parse(localStorage.getItem(HISTORY_KEY) || "[]"); }
+    catch (e) { return []; }
   }
 
   function getTodayCompletedSet() {
@@ -136,7 +155,6 @@ import {
     return done;
   }
 
-  // Build M T W T F S S adherence strip for the current week
   function renderWeekStrip() {
     var stripEl = document.getElementById("ptWeekStrip");
     if (!stripEl) return;
@@ -148,7 +166,7 @@ import {
 
     var labels = ["M", "T", "W", "T", "F", "S", "S"];
     var now = new Date();
-    var dayOfWeek = now.getDay(); // 0 = Sun, 1 = Mon ... 6 = Sat
+    var dayOfWeek = now.getDay();
     var diffToMonday = dayOfWeek === 0 ? -6 : 1 - dayOfWeek;
     var monday = new Date(now.getFullYear(), now.getMonth(), now.getDate() + diffToMonday);
     var todayStr = now.toLocaleDateString();
@@ -192,9 +210,7 @@ import {
       catSel.dispatchEvent(new Event("change"));
 
       var opts = Array.from(exSel.options);
-      var exact = opts.find(function (o) {
-        return o.textContent.trim().toLowerCase() === cleanTarget;
-      });
+      var exact = opts.find(function (o) { return o.textContent.trim().toLowerCase() === cleanTarget; });
       var partial = opts.find(function (o) {
         var t = o.textContent.trim().toLowerCase();
         var base = t.split(" (")[0];
@@ -259,7 +275,7 @@ import {
   }
 
   // =========================================================================
-  // 2. PROGRAM CARD DOM (7-DAY STRIP + PLAYLIST RING + STEP TIMELINE)
+  // 2. PROGRAM CARD DOM
   // =========================================================================
   var progCard = document.createElement("div");
   progCard.className = "card pt-prog-card";
@@ -267,10 +283,8 @@ import {
     '<h2 style="margin:0 0 2px;font-size:1.15rem" id="ptProgHeading">Daily Rehab Playlist</h2>' +
     '<p class="small" id="ptProgSub" style="margin-bottom:8px">Sign in to view exercises assigned by your physiotherapist.</p>' +
 
-    /* 7-Day Adherence Strip */
     '<div class="pt-week-strip" id="ptWeekStrip" style="display:none"></div>' +
 
-    /* Circular Progress Ring + Start Next Hero Card */
     '<div class="pt-hero-box" id="ptHeroBox" style="display:none">' +
       '<div class="pt-ring-wrap">' +
         '<svg viewBox="0 0 80 80">' +
@@ -289,11 +303,13 @@ import {
       '</div>' +
     '</div>' +
 
-    /* Clinician Prescription Console */
     '<div class="pt-rx-form" id="ptPhysioRxBox" style="display:none">' +
       '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px">' +
         '<span class="small" id="ptRosterStatus" style="margin:0;color:var(--teal)">Loading patients…</span>' +
-        '<button type="button" id="ptRefreshPatientsBtn" style="width:auto;min-height:32px;padding:0 10px;font-size:.78rem">↻ Refresh</button>' +
+        '<div style="display:flex;gap:6px">' +
+          '<button type="button" id="ptRenamePatBtn" style="width:auto;min-height:32px;padding:0 10px;font-size:.78rem;display:none">✎ Set Name</button>' +
+          '<button type="button" id="ptRefreshPatientsBtn" style="width:auto;min-height:32px;padding:0 10px;font-size:.78rem">↻ Refresh</button>' +
+        '</div>' +
       '</div>' +
       '<div class="pt-rx-grid">' +
         '<div>' +
@@ -306,12 +322,12 @@ import {
         '</div>' +
       '</div>' +
       '<details class="pt-link-box" id="ptAddPatientDetails">' +
-        '<summary style="cursor:pointer;font-size:.83rem;color:var(--teal);font-weight:700">+ Add / Save New Patient to My List</summary>' +
+        '<summary style="cursor:pointer;font-size:.83rem;color:var(--teal);font-weight:700">+ Add / Save New Patient Name</summary>' +
         '<div class="pt-rx-grid" style="margin-top:8px">' +
           '<div><label>Patient Full Name</label><input id="ptNewPatName" placeholder="e.g., Rahul Sharma"></div>' +
           '<div><label>Patient ID (from patient\'s app)</label><input id="ptNewPatUid" placeholder="Paste Patient ID"></div>' +
         '</div>' +
-        '<button type="button" id="ptSaveNewPatBtn" style="min-height:38px;font-size:.86rem;border-color:var(--teal);color:var(--teal)">Save Patient to Dropdown</button>' +
+        '<button type="button" id="ptSaveNewPatBtn" style="min-height:38px;font-size:.86rem;border-color:var(--teal);color:var(--teal)">Save Patient Name</button>' +
       '</details>' +
       '<div class="pt-rx-grid">' +
         '<div><label for="ptRxCatSel">Exercise Category</label><select id="ptRxCatSel"></select></div>' +
@@ -324,11 +340,9 @@ import {
       '<p class="small" id="ptRxMsg"></p>' +
     '</div>' +
 
-    /* Connected Step Timeline */
     '<h3 id="ptListHeader" style="margin:6px 0 4px;font-size:.96rem;color:var(--teal);display:none">Active Program</h3>' +
     '<div class="pt-timeline" id="ptProgList"></div>' +
 
-    /* Collapsible Patient ID Pill */
     '<details class="pt-share-details" id="ptShareDetails" style="display:none">' +
       '<summary>Your Patient ID</summary>' +
       '<div class="pt-uid-pill">' +
@@ -344,6 +358,7 @@ import {
   var ptPatientSearch = document.getElementById("ptRxPatientSearch");
   var rxCatSel = document.getElementById("ptRxCatSel");
   var rxExSel = document.getElementById("ptRxExSel");
+  var renameBtn = document.getElementById("ptRenamePatBtn");
 
   Object.keys(EXERCISE_CATALOG).forEach(function (cat) {
     var opt = document.createElement("option");
@@ -365,19 +380,20 @@ import {
     var prevSelected = ptPatientSel.value;
     var q = (filterText || "").trim().toLowerCase();
     var filtered = allPatientsList.filter(function (p) {
-      return !q || p.name.toLowerCase().indexOf(q) !== -1 || (p.email && p.email.toLowerCase().indexOf(q) !== -1);
+      return !q || p.name.toLowerCase().indexOf(q) !== -1 || (p.email && p.email.toLowerCase().indexOf(q) !== -1) || p.id.toLowerCase().indexOf(q) !== -1;
     });
 
     ptPatientSel.innerHTML = "";
     if (!filtered.length) {
-      ptPatientSel.innerHTML = '<option value="">No patients found — use "+ Add / Save New Patient" below</option>';
+      ptPatientSel.innerHTML = '<option value="">No patients found — add below</option>';
+      renameBtn.style.display = "none";
       renderProgramCards();
       return;
     }
 
     var defOpt = document.createElement("option");
     defOpt.value = "";
-    defOpt.textContent = "-- Select Patient by Name (" + filtered.length + ") --";
+    defOpt.textContent = "-- Select Patient (" + filtered.length + ") --";
     ptPatientSel.appendChild(defOpt);
 
     filtered.forEach(function (p) {
@@ -392,102 +408,139 @@ import {
     } else if (prevSelected && filtered.some(function (p) { return p.id === prevSelected; })) {
       ptPatientSel.value = prevSelected;
     }
+    renameBtn.style.display = ptPatientSel.value ? "inline-block" : "none";
     renderProgramCards();
   }
 
   ptPatientSearch.addEventListener("input", function () { renderPatientDropdown(ptPatientSearch.value); });
-  ptPatientSel.addEventListener("change", function () { renderProgramCards(); });
+  ptPatientSel.addEventListener("change", function () {
+    renameBtn.style.display = ptPatientSel.value ? "inline-block" : "none";
+    renderProgramCards();
+  });
 
+  // =========================================================================
+  // 3. DEEP NAME LOOKUP ACROSS ALL COLLECTIONS & INDIVIDUAL USER DOCS
+  // =========================================================================
   async function loadPatientMenu(physioUid) {
     var statusEl = document.getElementById("ptRosterStatus");
-    if (statusEl) statusEl.textContent = "Loading patients…";
+    if (statusEl) statusEl.textContent = "Resolving patient names…";
 
     var found = new Map();
-    var hadPermissionBlock = false;
 
-    function addCandidate(pId, data) {
+    function upsertPatient(pId, data) {
       if (!pId || pId === physioUid) return;
       var role = ((data && (data.role || data.userType)) || "").toLowerCase();
       if (role === "physio" || role === "physiotherapist" || role === "clinician" || role === "doctor") return;
 
-      var cleanName = formatReadableName(data, pId);
       var existing = found.get(pId);
-      var hasExplicitName = data && (data.name || data.displayName || data.fullName || data.patientName);
+      var explicitName = extractExplicitName(data);
+      var emailStr = (data && (data.email || data.patientEmail)) || (existing && existing.email) || "";
 
-      if (!existing || hasExplicitName) {
-        var emailStr = (data && data.email) || (existing && existing.email) || "";
-        found.set(pId, { id: pId, name: cleanName, email: emailStr, displayLabel: cleanName });
-        patientNameMap[pId] = cleanName;
-      }
+      var resolvedName = explicitName || (existing && existing.hasRealName ? existing.name : "") || formatReadableName(null, pId);
+      var hasRealName = Boolean(explicitName || (existing && existing.hasRealName));
+
+      found.set(pId, {
+        id: pId,
+        name: resolvedName,
+        email: emailStr,
+        hasRealName: hasRealName,
+        displayLabel: resolvedName
+      });
+      patientNameMap[pId] = resolvedName;
     }
 
-    try {
-      var rosterSnap = await getDocs(collection(db, "physio_roster"));
-      rosterSnap.forEach(function (d) {
-        var data = d.data() || {};
-        if (!data.physioId || data.physioId === physioUid) {
-          addCandidate(data.patientId || d.id, data);
-        }
-      });
-    } catch (e) {}
-
-    var topCollections = ["users", "roles", "patients", "clinic_patients"];
-    for (var i = 0; i < topCollections.length; i++) {
+    // 1. Scan all readable collections first
+    var collections = ["physio_roster", "patient_directory", "users", "roles", "patients", "clinic_patients", "programs", "sessions", "assessments"];
+    for (var i = 0; i < collections.length; i++) {
       try {
-        var snap = await getDocs(collection(db, topCollections[i]));
+        var snap = await getDocs(collection(db, collections[i]));
         snap.forEach(function (d) {
           var data = d.data() || {};
-          addCandidate(data.uid || data.patientUid || data.patientId || d.id, data);
-        });
-      } catch (err) {
-        if (err && err.code === "permission-denied") hadPermissionBlock = true;
-      }
-    }
-
-    var activityCollections = ["programs", "sessions", "assessments", "messages"];
-    for (var j = 0; j < activityCollections.length; j++) {
-      try {
-        var actSnap = await getDocs(collection(db, activityCollections[j]));
-        actSnap.forEach(function (d) {
-          var data = d.data() || {};
-          var pId = data.patientId || data.patientUid || data.userId || data.uid;
-          if (pId && pId !== physioUid) {
-            addCandidate(pId, {
-              patientName: data.patientName || data.userName || data.name,
-              email: data.patientEmail || data.email
-            });
-          }
+          if (collections[i] === "physio_roster" && data.physioId && data.physioId !== physioUid) return;
+          var pId = data.patientId || data.patientUid || data.userId || data.uid || d.id;
+          upsertPatient(pId, data);
         });
       } catch (e) {}
     }
 
+    // 2. For any patient still showing fallback ID, fetch their individual `users/{pId}` & `patient_directory/{pId}` doc
+    var unresolvedIds = [];
+    found.forEach(function (val, key) {
+      if (!val.hasRealName) unresolvedIds.push(key);
+    });
+
+    await Promise.all(unresolvedIds.map(async function (pId) {
+      var singlePaths = [
+        doc(db, "patient_directory", pId),
+        doc(db, "users", pId),
+        doc(db, "roles", pId),
+        doc(db, "patients", pId)
+      ];
+      for (var k = 0; k < singlePaths.length; k++) {
+        try {
+          var s = await getDoc(singlePaths[k]);
+          if (s.exists()) {
+            upsertPatient(pId, s.data());
+            if (found.get(pId) && found.get(pId).hasRealName) break;
+          }
+        } catch (e) {}
+      }
+    }));
+
+    // 3. Disambiguate duplicate names with email or short ID
     var nameCounts = {};
     found.forEach(function (p) {
       var key = p.name.toLowerCase();
       nameCounts[key] = (nameCounts[key] || 0) + 1;
     });
     found.forEach(function (p) {
-      if (nameCounts[p.name.toLowerCase()] > 1 && p.email) {
-        p.displayLabel = p.name + " (" + p.email + ")";
+      if (nameCounts[p.name.toLowerCase()] > 1 && p.hasRealName) {
+        p.displayLabel = p.email ? p.name + " (" + p.email + ")" : p.name + " (" + p.id.slice(0, 5) + ")";
+      } else {
+        p.displayLabel = p.name;
       }
     });
 
-    allPatientsList = Array.from(found.values()).sort(function (a, b) { return a.name.localeCompare(b.name); });
+    allPatientsList = Array.from(found.values()).sort(function (a, b) {
+      // Put patients with real names first, sorted alphabetically
+      if (a.hasRealName !== b.hasRealName) return a.hasRealName ? -1 : 1;
+      return a.name.localeCompare(b.name);
+    });
 
     if (statusEl) {
-      if (allPatientsList.length > 0) {
-        statusEl.textContent = allPatientsList.length + " patient" + (allPatientsList.length === 1 ? "" : "s") + " loaded";
-      } else if (hadPermissionBlock) {
-        statusEl.textContent = "Add your patient below once to save them by name";
-        document.getElementById("ptAddPatientDetails").open = true;
-      } else {
-        statusEl.textContent = "No patients registered yet — add a patient below";
-        document.getElementById("ptAddPatientDetails").open = true;
-      }
+      var namedCount = allPatientsList.filter(function (p) { return p.hasRealName; }).length;
+      statusEl.textContent = allPatientsList.length
+        ? allPatientsList.length + " patients (" + namedCount + " named)"
+        : "No patients yet — add one below";
     }
 
     renderPatientDropdown(ptPatientSearch.value);
   }
+
+  // Quick Rename button for selected patient in dropdown
+  renameBtn.addEventListener("click", async function () {
+    if (!auth.currentUser || !ptPatientSel.value) return;
+    var pUid = ptPatientSel.value;
+    var currentLabel = patientNameMap[pUid] || "";
+    var newName = prompt("Enter real name for this patient:", /^Patient \(/.test(currentLabel) ? "" : currentLabel);
+    if (!newName || !newName.trim()) return;
+
+    var clean = newName.trim();
+    try {
+      await setDoc(doc(db, "physio_roster", auth.currentUser.uid + "_" + pUid), {
+        physioId: auth.currentUser.uid,
+        patientId: pUid,
+        name: clean,
+        updatedAt: new Date().toISOString()
+      }, { merge: true });
+      await loadPatientMenu(auth.currentUser.uid);
+      ptPatientSel.value = pUid;
+      renameBtn.style.display = "inline-block";
+      renderProgramCards();
+    } catch (err) {
+      alert("Could not save name: " + err.message);
+    }
+  });
 
   document.getElementById("ptRefreshPatientsBtn").addEventListener("click", function () {
     if (currentUserObj && isClinician) loadPatientMenu(currentUserObj.uid);
@@ -517,6 +570,7 @@ import {
       document.getElementById("ptAddPatientDetails").open = false;
       await loadPatientMenu(auth.currentUser.uid);
       ptPatientSel.value = pUid;
+      renameBtn.style.display = "inline-block";
       renderProgramCards();
       msg.textContent = "Saved " + pName + " to your patient list!";
       msg.style.color = "var(--teal)";
@@ -527,7 +581,7 @@ import {
   });
 
   // =========================================================================
-  // 3. RENDER PLAYLIST RING + STEP TIMELINE
+  // 4. RENDER PLAYLIST RING + STEP TIMELINE
   // =========================================================================
   function renderProgramCards() {
     var listEl = document.getElementById("ptProgList");
@@ -555,7 +609,7 @@ import {
         if (targetPatient !== currentUserObj.uid) return;
       }
 
-      var resolvedName = item.patientName || patientNameMap[targetPatient] || formatReadableName(null, targetPatient);
+      var resolvedName = patientNameMap[targetPatient] || item.patientName || formatReadableName(null, targetPatient);
 
       if (Array.isArray(item.exercises)) {
         item.exercises.forEach(function (exObj) {
@@ -688,11 +742,7 @@ import {
 
   document.getElementById("ptStartNextBtn").addEventListener("click", function () {
     if (nextExercisePayload) {
-      loadAssignedExercise(
-        nextExercisePayload.title,
-        nextExercisePayload.side,
-        nextExercisePayload.reps
-      );
+      loadAssignedExercise(nextExercisePayload.title, nextExercisePayload.side, nextExercisePayload.reps);
     }
   });
 
@@ -737,7 +787,7 @@ import {
     var msg = document.getElementById("ptRxMsg");
 
     if (!pUid) {
-      msg.textContent = "Please select a patient by name first (or add one using '+ Add / Save New Patient').";
+      msg.textContent = "Please select a patient first.";
       msg.style.color = "var(--red)";
       return;
     }
@@ -766,7 +816,7 @@ import {
   });
 
   // =========================================================================
-  // 4. AUTH & REAL-TIME FIRESTORE LISTENER
+  // 5. AUTH & AUTOMATIC PATIENT NAME DIRECTORY SYNC
   // =========================================================================
   var unsubPrograms = null;
 
@@ -808,6 +858,24 @@ import {
     }
 
     isClinician = await checkIsPhysio(user);
+
+    // Automatically register signed-in patient's real Google/Profile name in `patient_directory`
+    if (!isClinician) {
+      var selfName = (user.displayName || "").trim();
+      if (!selfName && user.email) {
+        selfName = user.email.split("@")[0].replace(/[._-]+/g, " ").replace(/\b\w/g, function (c) { return c.toUpperCase(); });
+      }
+      if (selfName || user.email) {
+        setDoc(doc(db, "patient_directory", user.uid), {
+          uid: user.uid,
+          name: selfName,
+          email: user.email || "",
+          role: "patient",
+          lastSeen: new Date().toISOString()
+        }, { merge: true }).catch(function () {});
+      }
+    }
+
     rxBox.style.display = isClinician ? "block" : "none";
     shareDetails.style.display = isClinician ? "none" : "block";
     document.getElementById("ptMyUid").textContent = user.uid;
