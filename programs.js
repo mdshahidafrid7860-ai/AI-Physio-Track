@@ -1,4 +1,4 @@
-// programs.js - Clinician Patient Selection by Name (Multi-Source Discovery + Roster Linker)
+// programs.js - 7-Day Adherence Strip + Daily Rehab Playlist Timeline & Clinician Prescription Console
 import { getApps } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
 import {
@@ -17,28 +17,67 @@ import {
   var latestSnapshotDocs = [];
   var currentUserObj = null;
   var isClinician = false;
+  var nextExercisePayload = null;
 
   var css = document.createElement("style");
   css.textContent =
     ".pt-prog-card{margin-top:16px}" +
-    ".pt-daily-box{background:var(--navy);border:1px solid var(--line);border-radius:12px;padding:12px;margin:10px 0}" +
-    ".pt-daily-top{display:flex;justify-content:space-between;align-items:center;font-size:.9rem;font-weight:700;margin-bottom:6px}" +
-    ".pt-daily-top b{color:var(--teal)}" +
-    ".pt-daily-bar{height:8px;background:var(--panel);border-radius:99px;overflow:hidden;border:1px solid var(--line)}" +
-    ".pt-daily-bar i{display:block;height:100%;width:0%;background:var(--teal);transition:width .25s}" +
-    ".pt-prog-list{display:flex;flex-direction:column;gap:10px;margin-top:10px}" +
-    ".pt-prog-item{background:var(--navy);border:1px solid var(--line);border-left:4px solid var(--teal);border-radius:12px;padding:12px}" +
-    ".pt-prog-item.done{border-left-color:#34d399;opacity:.92}" +
-    ".pt-prog-head{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}" +
-    ".pt-prog-title{font-weight:700;font-size:.98rem}" +
-    ".pt-side-badge{font-size:.75rem;font-weight:700;padding:3px 9px;border-radius:99px;background:rgba(45,212,191,.14);color:var(--teal);border:1px solid rgba(45,212,191,.35);white-space:nowrap}" +
-    ".pt-done-badge{font-size:.75rem;font-weight:700;padding:3px 9px;border-radius:99px;background:rgba(52,211,153,.18);color:#34d399;white-space:nowrap}" +
-    ".pt-prog-meta{color:var(--muted);font-size:.84rem;margin-top:4px}" +
-    ".pt-prog-note{color:var(--amber);font-size:.83rem;margin-top:6px}" +
-    ".pt-prog-actions{display:flex;gap:8px;margin-top:10px}" +
-    ".pt-prog-actions button{min-height:40px;font-size:.88rem}" +
-    ".pt-share-details{margin-top:14px;border-top:1px solid var(--line);padding-top:10px}" +
-    ".pt-share-details summary{cursor:pointer;font-size:.84rem;color:var(--muted)}" +
+    /* 7-Day Adherence Strip */
+    ".pt-week-strip{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;margin:12px 0}" +
+    ".pt-day-pill{background:var(--navy);border:1px solid var(--line);border-radius:12px;padding:7px 2px;display:flex;flex-direction:column;align-items:center;gap:5px;font-size:.76rem;font-weight:700;color:var(--muted)}" +
+    ".pt-day-pill .pt-day-dot{width:24px;height:24px;border-radius:50%;border:1.5px solid var(--line);display:grid;place-items:center;font-size:.72rem;color:transparent}" +
+    ".pt-day-pill.done{background:var(--teal);border-color:var(--teal);color:#042622}" +
+    ".pt-day-pill.done .pt-day-dot{background:#042622;border-color:#042622;color:var(--teal)}" +
+    ".pt-day-pill.today{border:1.5px solid var(--teal);box-shadow:0 0 12px rgba(45,212,191,.22);color:var(--text)}" +
+    ".pt-day-pill.today .pt-day-dot{border-color:var(--teal)}" +
+    ".pt-day-pill.today.done{background:rgba(45,212,191,.16);color:var(--teal)}" +
+    ".pt-day-pill.today.done .pt-day-dot{background:var(--teal);border-color:var(--teal);color:#042622}" +
+    ".pt-day-sub{font-size:.62rem;line-height:1;height:9px;color:var(--teal)}" +
+
+    /* Playlist Hero Card (Progress Ring + Start Next) */
+    ".pt-hero-box{display:flex;align-items:center;gap:14px;background:var(--navy);border:1px solid var(--line);border-radius:14px;padding:14px;margin:10px 0 16px}" +
+    ".pt-ring-wrap{position:relative;width:78px;height:78px;flex-shrink:0;display:grid;place-items:center}" +
+    ".pt-ring-wrap svg{width:78px;height:78px;transform:rotate(-90deg)}" +
+    ".pt-ring-bg{fill:none;stroke:rgba(255,255,255,.08);stroke-width:7}" +
+    ".pt-ring-fg{fill:none;stroke:var(--teal);stroke-width:7;stroke-linecap:round;transition:stroke-dashoffset .35s ease;filter:drop-shadow(0 0 6px rgba(45,212,191,.45))}" +
+    ".pt-ring-text{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}" +
+    ".pt-ring-pct{font-size:1.05rem;font-weight:800;color:var(--text);line-height:1.1}" +
+    ".pt-ring-sub{font-size:.64rem;color:var(--muted)}" +
+    ".pt-hero-info{flex:1;min-width:0}" +
+    ".pt-hero-title{font-weight:800;font-size:1rem;margin:0 0 2px}" +
+    ".pt-hero-eta{font-size:.82rem;color:var(--muted);margin:0 0 8px}" +
+    ".pt-hero-btn{min-height:38px!important;font-size:.85rem!important;padding:0 12px!important}" +
+
+    /* Connected Step Timeline */
+    ".pt-timeline{display:flex;flex-direction:column;gap:12px;margin-top:8px}" +
+    ".pt-step-row{display:flex;gap:12px;align-items:stretch}" +
+    ".pt-step-rail{display:flex;flex-direction:column;align-items:center;width:28px;flex-shrink:0}" +
+    ".pt-step-num{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;font-size:.8rem;font-weight:800;background:var(--navy);border:1.5px solid var(--line);color:var(--muted);flex-shrink:0}" +
+    ".pt-step-line{width:2px;flex:1;background:var(--line);margin-top:4px;min-height:14px}" +
+    ".pt-step-row:last-child .pt-step-line{display:none}" +
+    ".pt-step-row.is-done .pt-step-num{background:#34d399;border-color:#34d399;color:#042622}" +
+    ".pt-step-row.is-done .pt-step-line{background:#34d399}" +
+    ".pt-step-row.is-next .pt-step-num{border-color:var(--teal);color:var(--teal);box-shadow:0 0 10px rgba(45,212,191,.35)}" +
+
+    /* Step Cards */
+    ".pt-step-card{flex:1;background:var(--navy);border:1px solid var(--line);border-radius:14px;padding:12px;transition:border-color .2s,box-shadow .2s}" +
+    ".pt-step-row.is-done .pt-step-card{border-color:rgba(52,211,153,.3);background:rgba(52,211,153,.05)}" +
+    ".pt-step-row.is-next .pt-step-card{border:1.5px solid var(--teal);box-shadow:0 0 18px rgba(45,212,191,.16);background:rgba(45,212,191,.06)}" +
+    ".pt-step-row.is-upcoming .pt-step-card{opacity:.82}" +
+    ".pt-step-top{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px}" +
+    ".pt-status-pill{font-size:.7rem;font-weight:800;letter-spacing:.03em;padding:3px 9px;border-radius:99px;text-transform:uppercase}" +
+    ".pt-status-pill.done{background:rgba(52,211,153,.18);color:#34d399}" +
+    ".pt-status-pill.next{background:rgba(45,212,191,.18);color:var(--teal)}" +
+    ".pt-status-pill.upcoming{background:rgba(255,255,255,.07);color:var(--muted)}" +
+    ".pt-step-title{font-weight:700;font-size:.98rem;margin-bottom:3px}" +
+    ".pt-step-meta{color:var(--muted);font-size:.83rem}" +
+    ".pt-step-note{color:var(--amber);font-size:.82rem;margin-top:6px}" +
+    ".pt-step-actions{display:flex;gap:8px;margin-top:10px}" +
+    ".pt-step-actions button{min-height:40px;font-size:.88rem}" +
+
+    /* Collapsible Patient ID & Clinician Form */
+    ".pt-share-details{margin-top:16px;border-top:1px solid var(--line);padding-top:10px}" +
+    ".pt-share-details summary{cursor:pointer;font-size:.84rem;color:var(--muted);text-align:center}" +
     ".pt-uid-pill{display:flex;justify-content:space-between;align-items:center;gap:8px;background:var(--navy);border:1px solid var(--line);border-radius:10px;padding:8px 12px;margin-top:8px;font-size:.82rem}" +
     ".pt-uid-pill code{color:var(--teal);font-weight:700;word-break:break-all}" +
     ".pt-uid-pill button{width:auto!important;min-height:32px;padding:0 10px;font-size:.78rem}" +
@@ -78,18 +117,58 @@ import {
     return "Patient (" + String(fallbackId).slice(0, 6) + ")";
   }
 
+  function getSessionHistory() {
+    try {
+      return JSON.parse(localStorage.getItem(HISTORY_KEY) || "[]");
+    } catch (e) {
+      return [];
+    }
+  }
+
   function getTodayCompletedSet() {
     var done = new Set();
     var todayStr = new Date().toLocaleDateString();
-    try {
-      var list = JSON.parse(localStorage.getItem(HISTORY_KEY) || "[]");
-      list.forEach(function (s) {
-        if (s && s.date === todayStr && s.exercise) {
-          done.add(s.exercise.trim().toLowerCase());
-        }
-      });
-    } catch (e) {}
+    getSessionHistory().forEach(function (s) {
+      if (s && s.date === todayStr && s.exercise) {
+        done.add(s.exercise.trim().toLowerCase());
+      }
+    });
     return done;
+  }
+
+  // Build M T W T F S S adherence strip for the current week
+  function renderWeekStrip() {
+    var stripEl = document.getElementById("ptWeekStrip");
+    if (!stripEl) return;
+
+    var activeDates = new Set();
+    getSessionHistory().forEach(function (s) {
+      if (s && s.date) activeDates.add(s.date);
+    });
+
+    var labels = ["M", "T", "W", "T", "F", "S", "S"];
+    var now = new Date();
+    var dayOfWeek = now.getDay(); // 0 = Sun, 1 = Mon ... 6 = Sat
+    var diffToMonday = dayOfWeek === 0 ? -6 : 1 - dayOfWeek;
+    var monday = new Date(now.getFullYear(), now.getMonth(), now.getDate() + diffToMonday);
+    var todayStr = now.toLocaleDateString();
+
+    var html = "";
+    for (var i = 0; i < 7; i++) {
+      var d = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + i);
+      var dStr = d.toLocaleDateString();
+      var isToday = dStr === todayStr;
+      var isDone = activeDates.has(dStr);
+      var cls = "pt-day-pill" + (isDone ? " done" : "") + (isToday ? " today" : "");
+
+      html +=
+        '<div class="' + cls + '">' +
+          '<span>' + labels[i] + '</span>' +
+          '<div class="pt-day-dot">' + (isDone ? "✓" : "") + '</div>' +
+          '<span class="pt-day-sub">' + (isToday ? "Today" : "") + '</span>' +
+        '</div>';
+    }
+    stripEl.innerHTML = html;
   }
 
   // =========================================================================
@@ -180,25 +259,42 @@ import {
   }
 
   // =========================================================================
-  // 2. PROGRAM CARD UI
+  // 2. PROGRAM CARD DOM (7-DAY STRIP + PLAYLIST RING + STEP TIMELINE)
   // =========================================================================
   var progCard = document.createElement("div");
   progCard.className = "card pt-prog-card";
   progCard.innerHTML =
-    '<h2 style="margin:0 0 4px;font-size:1.12rem" id="ptProgHeading">Assigned Rehabilitation Program</h2>' +
-    '<p class="small" id="ptProgSub">Sign in to view exercises assigned by your physiotherapist.</p>' +
+    '<h2 style="margin:0 0 2px;font-size:1.15rem" id="ptProgHeading">Daily Rehab Playlist</h2>' +
+    '<p class="small" id="ptProgSub" style="margin-bottom:8px">Sign in to view exercises assigned by your physiotherapist.</p>' +
 
-    '<div class="pt-daily-box" id="ptDailyBox" style="display:none">' +
-      '<div class="pt-daily-top"><span>Today\'s Rehab Progress</span><b id="ptDailyCount">0 of 0 completed</b></div>' +
-      '<div class="pt-daily-bar"><i id="ptDailyFill"></i></div>' +
+    /* 7-Day Adherence Strip */
+    '<div class="pt-week-strip" id="ptWeekStrip" style="display:none"></div>' +
+
+    /* Circular Progress Ring + Start Next Hero Card */
+    '<div class="pt-hero-box" id="ptHeroBox" style="display:none">' +
+      '<div class="pt-ring-wrap">' +
+        '<svg viewBox="0 0 80 80">' +
+          '<circle class="pt-ring-bg" cx="40" cy="40" r="33"></circle>' +
+          '<circle class="pt-ring-fg" id="ptRingCircle" cx="40" cy="40" r="33" stroke-dasharray="207.35" stroke-dashoffset="207.35"></circle>' +
+        '</svg>' +
+        '<div class="pt-ring-text">' +
+          '<span class="pt-ring-pct" id="ptRingPct">0%</span>' +
+          '<span class="pt-ring-sub" id="ptRingCount">0 of 0 Done</span>' +
+        '</div>' +
+      '</div>' +
+      '<div class="pt-hero-info">' +
+        '<div class="pt-hero-title">Rehabilitation Plan</div>' +
+        '<p class="pt-hero-eta" id="ptHeroEta">~0 mins left</p>' +
+        '<button type="button" id="ptStartNextBtn" class="main pt-hero-btn">▶ Start Next Exercise</button>' +
+      '</div>' +
     '</div>' +
 
+    /* Clinician Prescription Console */
     '<div class="pt-rx-form" id="ptPhysioRxBox" style="display:none">' +
       '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px">' +
         '<span class="small" id="ptRosterStatus" style="margin:0;color:var(--teal)">Loading patients…</span>' +
         '<button type="button" id="ptRefreshPatientsBtn" style="width:auto;min-height:32px;padding:0 10px;font-size:.78rem">↻ Refresh</button>' +
       '</div>' +
-
       '<div class="pt-rx-grid">' +
         '<div>' +
           '<label for="ptRxPatientSearch">Search Patient by Name</label>' +
@@ -209,7 +305,6 @@ import {
           '<select id="ptRxPatientSel"><option value="">Loading patients…</option></select>' +
         '</div>' +
       '</div>' +
-
       '<details class="pt-link-box" id="ptAddPatientDetails">' +
         '<summary style="cursor:pointer;font-size:.83rem;color:var(--teal);font-weight:700">+ Add / Save New Patient to My List</summary>' +
         '<div class="pt-rx-grid" style="margin-top:8px">' +
@@ -218,40 +313,24 @@ import {
         '</div>' +
         '<button type="button" id="ptSaveNewPatBtn" style="min-height:38px;font-size:.86rem;border-color:var(--teal);color:var(--teal)">Save Patient to Dropdown</button>' +
       '</details>' +
-
       '<div class="pt-rx-grid">' +
-        '<div>' +
-          '<label for="ptRxCatSel">Exercise Category</label>' +
-          '<select id="ptRxCatSel"></select>' +
-        '</div>' +
-        '<div>' +
-          '<label for="ptRxExSel">Exercise</label>' +
-          '<select id="ptRxExSel"></select>' +
-        '</div>' +
-        '<div>' +
-          '<label for="ptRxSide">Target Side</label>' +
-          '<select id="ptRxSide"><option value="Right">Right Side</option><option value="Left">Left Side</option><option value="Both">Both Sides</option></select>' +
-        '</div>' +
-        '<div>' +
-          '<label>Sets &times; Reps</label>' +
-          '<div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">' +
-            '<input id="ptRxSets" type="number" value="3" min="1" max="10" placeholder="Sets">' +
-            '<input id="ptRxReps" type="number" value="10" min="1" max="50" placeholder="Reps">' +
-          '</div>' +
-        '</div>' +
+        '<div><label for="ptRxCatSel">Exercise Category</label><select id="ptRxCatSel"></select></div>' +
+        '<div><label for="ptRxExSel">Exercise</label><select id="ptRxExSel"></select></div>' +
+        '<div><label for="ptRxSide">Target Side</label><select id="ptRxSide"><option value="Right">Right Side</option><option value="Left">Left Side</option><option value="Both">Both Sides</option></select></div>' +
+        '<div><label>Sets &times; Reps</label><div style="display:grid;grid-template-columns:1fr 1fr;gap:6px"><input id="ptRxSets" type="number" value="3" min="1" max="10" placeholder="Sets"><input id="ptRxReps" type="number" value="10" min="1" max="50" placeholder="Reps"></div></div>' +
       '</div>' +
-      '<div style="margin-bottom:8px"><label>Clinical Precautions / Cue Notes</label><input id="ptRxNotes" placeholder="e.g., Pain-free range only, pause 2s at top"></div>' +
+      '<div style="margin-bottom:8px"><label>Clinical Precautions / Cue Notes</label><input id="ptRxNotes" placeholder="e.g., Keep motion slow and controlled"></div>' +
       '<button type="button" id="ptRxAssignBtn" class="main full">Assign Exercise to Patient</button>' +
       '<p class="small" id="ptRxMsg"></p>' +
     '</div>' +
 
-    '<div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px">' +
-      '<h3 id="ptListHeader" style="margin:0;font-size:.96rem;color:var(--teal);display:none">Active Program</h3>' +
-    '</div>' +
-    '<div class="pt-prog-list" id="ptProgList"></div>' +
+    /* Connected Step Timeline */
+    '<h3 id="ptListHeader" style="margin:6px 0 4px;font-size:.96rem;color:var(--teal);display:none">Active Program</h3>' +
+    '<div class="pt-timeline" id="ptProgList"></div>' +
 
+    /* Collapsible Patient ID Pill */
     '<details class="pt-share-details" id="ptShareDetails" style="display:none">' +
-      '<summary>Share ID with Physiotherapist</summary>' +
+      '<summary>Your Patient ID</summary>' +
       '<div class="pt-uid-pill">' +
         '<code id="ptMyUid"></code>' +
         '<button type="button" id="ptCopyUidBtn">Copy ID</button>' +
@@ -316,17 +395,9 @@ import {
     renderProgramCards();
   }
 
-  ptPatientSearch.addEventListener("input", function () {
-    renderPatientDropdown(ptPatientSearch.value);
-  });
+  ptPatientSearch.addEventListener("input", function () { renderPatientDropdown(ptPatientSearch.value); });
+  ptPatientSel.addEventListener("change", function () { renderProgramCards(); });
 
-  ptPatientSel.addEventListener("change", function () {
-    renderProgramCards();
-  });
-
-  // =========================================================================
-  // 3. MULTI-SOURCE PATIENT DISCOVERY (HANDLES FIRESTORE RULE RESTRICTIONS)
-  // =========================================================================
   async function loadPatientMenu(physioUid) {
     var statusEl = document.getElementById("ptRosterStatus");
     if (statusEl) statusEl.textContent = "Loading patients…";
@@ -345,17 +416,11 @@ import {
 
       if (!existing || hasExplicitName) {
         var emailStr = (data && data.email) || (existing && existing.email) || "";
-        found.set(pId, {
-          id: pId,
-          name: cleanName,
-          email: emailStr,
-          displayLabel: cleanName
-        });
+        found.set(pId, { id: pId, name: cleanName, email: emailStr, displayLabel: cleanName });
         patientNameMap[pId] = cleanName;
       }
     }
 
-    // Source A: Clinician's saved personal roster (`physio_roster`)
     try {
       var rosterSnap = await getDocs(collection(db, "physio_roster"));
       rosterSnap.forEach(function (d) {
@@ -366,7 +431,6 @@ import {
       });
     } catch (e) {}
 
-    // Source B: Standard user/role/patient collections
     var topCollections = ["users", "roles", "patients", "clinic_patients"];
     for (var i = 0; i < topCollections.length; i++) {
       try {
@@ -380,7 +444,6 @@ import {
       }
     }
 
-    // Source C: Patients already present in `programs`, `sessions`, or `assessments`
     var activityCollections = ["programs", "sessions", "assessments", "messages"];
     for (var j = 0; j < activityCollections.length; j++) {
       try {
@@ -398,7 +461,6 @@ import {
       } catch (e) {}
     }
 
-    // Disambiguate duplicate names with email
     var nameCounts = {};
     found.forEach(function (p) {
       var key = p.name.toLowerCase();
@@ -410,15 +472,13 @@ import {
       }
     });
 
-    allPatientsList = Array.from(found.values()).sort(function (a, b) {
-      return a.name.localeCompare(b.name);
-    });
+    allPatientsList = Array.from(found.values()).sort(function (a, b) { return a.name.localeCompare(b.name); });
 
     if (statusEl) {
       if (allPatientsList.length > 0) {
         statusEl.textContent = allPatientsList.length + " patient" + (allPatientsList.length === 1 ? "" : "s") + " loaded";
       } else if (hadPermissionBlock) {
-        statusEl.textContent = "Firestore rules restrict listing all users — add your patient below once";
+        statusEl.textContent = "Add your patient below once to save them by name";
         document.getElementById("ptAddPatientDetails").open = true;
       } else {
         statusEl.textContent = "No patients registered yet — add a patient below";
@@ -433,7 +493,6 @@ import {
     if (currentUserObj && isClinician) loadPatientMenu(currentUserObj.uid);
   });
 
-  // Save a new patient (Name + ID) into clinician's roster so they appear in the dropdown by name
   document.getElementById("ptSaveNewPatBtn").addEventListener("click", async function () {
     if (!auth.currentUser) return;
     var pName = document.getElementById("ptNewPatName").value.trim();
@@ -468,11 +527,12 @@ import {
   });
 
   // =========================================================================
-  // 4. RENDER CARDS
+  // 3. RENDER PLAYLIST RING + STEP TIMELINE
   // =========================================================================
   function renderProgramCards() {
     var listEl = document.getElementById("ptProgList");
-    var dailyBox = document.getElementById("ptDailyBox");
+    var heroBox = document.getElementById("ptHeroBox");
+    var weekStrip = document.getElementById("ptWeekStrip");
     var listHeader = document.getElementById("ptListHeader");
     if (!currentUserObj || !listEl) return;
 
@@ -525,22 +585,45 @@ import {
     });
 
     if (isClinician) {
-      dailyBox.style.display = "none";
+      weekStrip.style.display = "none";
+      heroBox.style.display = "none";
       listHeader.style.display = "block";
       listHeader.textContent = selectedPatientId
         ? "Prescribed Plan for " + (patientNameMap[selectedPatientId] || "Selected Patient") + " (" + cards.length + ")"
         : "All Assigned Exercises (" + cards.length + ")";
     } else {
       listHeader.style.display = "none";
+      weekStrip.style.display = "grid";
+      renderWeekStrip();
+
       if (cards.length > 0) {
-        dailyBox.style.display = "block";
+        heroBox.style.display = "flex";
         var completedCount = cards.filter(function (c) {
           return doneToday.has(c.title.trim().toLowerCase());
         }).length;
-        document.getElementById("ptDailyCount").textContent = completedCount + " of " + cards.length + " exercises completed today";
-        document.getElementById("ptDailyFill").style.width = Math.round((completedCount / cards.length) * 100) + "%";
+        var pct = Math.round((completedCount / cards.length) * 100);
+        var circumference = 207.35;
+        var offset = circumference - (pct / 100) * circumference;
+
+        document.getElementById("ptRingCircle").style.strokeDashoffset = String(offset);
+        document.getElementById("ptRingPct").textContent = pct + "%";
+        document.getElementById("ptRingCount").textContent = "(" + completedCount + " of " + cards.length + " Done)";
+
+        var remainingCount = cards.length - completedCount;
+        var estMins = remainingCount * 4;
+        document.getElementById("ptHeroEta").textContent = remainingCount > 0
+          ? "~" + estMins + " mins left"
+          : "All exercises completed today!";
+
+        nextExercisePayload = cards.find(function (c) {
+          return !doneToday.has(c.title.trim().toLowerCase());
+        }) || cards[0];
+
+        var startNextBtn = document.getElementById("ptStartNextBtn");
+        startNextBtn.textContent = remainingCount > 0 ? "▶ Start Next Exercise" : "↻ Repeat First Exercise";
       } else {
-        dailyBox.style.display = "none";
+        heroBox.style.display = "none";
+        nextExercisePayload = null;
       }
     }
 
@@ -548,30 +631,53 @@ import {
       listEl.innerHTML = '<p class="small">' + (
         isClinician
           ? (selectedPatientId ? "No exercises assigned to this patient yet." : "Select a patient above to prescribe or filter exercises.")
-          : "No exercises assigned yet. Open \"Share ID with Physiotherapist\" below so your clinician can assign your plan."
+          : "No exercises assigned yet. Tap \"Your Patient ID\" below to share your ID with your physiotherapist."
       ) + '</p>';
       return;
     }
 
-    listEl.innerHTML = cards.map(function (c) {
+    var foundFirstUnfinished = false;
+
+    listEl.innerHTML = cards.map(function (c, idx) {
       var safeExAttr = c.title.replace(/"/g, "&quot;");
       var isDone = !isClinician && doneToday.has(c.title.trim().toLowerCase());
-      var primaryBtnLabel = isClinician ? "Preview in Camera" : (isDone ? "Repeat Exercise" : "Load Exercise");
+      var isNext = false;
+
+      if (!isClinician && !isDone && !foundFirstUnfinished) {
+        isNext = true;
+        foundFirstUnfinished = true;
+      }
+
+      var rowStateClass = isClinician ? "is-next" : (isDone ? "is-done" : (isNext ? "is-next" : "is-upcoming"));
+      var statusPillHtml = isClinician
+        ? '<span class="pt-status-pill next">' + c.side + ' Side</span>'
+        : isDone
+          ? '<span class="pt-status-pill done">✓ Done</span>'
+          : isNext
+            ? '<span class="pt-status-pill next">UP NEXT</span>'
+            : '<span class="pt-status-pill upcoming">Upcoming</span>';
+
+      var btnClass = (isNext || isClinician) ? "main pt-load-ex-btn" : "pt-load-ex-btn";
+      var btnLabel = isClinician ? "Preview in Camera" : (isDone ? "Repeat Exercise" : "Load Exercise");
 
       return (
-        '<div class="pt-prog-item' + (isDone ? ' done' : '') + '">' +
-          '<div class="pt-prog-head">' +
-            '<div class="pt-prog-title">' + c.title + '</div>' +
-            '<div style="display:flex;gap:6px;align-items:center">' +
-              (isDone ? '<span class="pt-done-badge">✓ Done</span>' : '') +
-              '<span class="pt-side-badge">' + c.side + '</span>' +
-            '</div>' +
+        '<div class="pt-step-row ' + rowStateClass + '">' +
+          '<div class="pt-step-rail">' +
+            '<div class="pt-step-num">' + (idx + 1) + '</div>' +
+            '<div class="pt-step-line"></div>' +
           '</div>' +
-          '<div class="pt-prog-meta">' + c.sets + ' sets &times; ' + c.reps + ' reps' + (isClinician && !selectedPatientId ? ' &middot; Patient: <b>' + c.patientName + '</b>' : '') + '</div>' +
-          (c.notes ? '<div class="pt-prog-note">Note: ' + c.notes + '</div>' : '') +
-          '<div class="pt-prog-actions">' +
-            '<button type="button" class="main pt-load-ex-btn" data-ex="' + safeExAttr + '" data-side="' + c.side + '" data-reps="' + c.reps + '">' + primaryBtnLabel + '</button>' +
-            (c.canDelete ? '<button type="button" class="danger pt-del-rx-btn" data-id="' + c.docId + '" style="width:auto;padding:0 12px">Remove</button>' : '') +
+          '<div class="pt-step-card">' +
+            '<div class="pt-step-top">' +
+              statusPillHtml +
+              (isDone ? '<span style="color:#34d399;font-weight:800">✓</span>' : '') +
+            '</div>' +
+            '<div class="pt-step-title">' + c.title + '</div>' +
+            '<div class="pt-step-meta">' + c.sets + ' Sets &times; ' + c.reps + ' Reps &bull; ' + c.side + ' Side' + (isClinician && !selectedPatientId ? ' &bull; <b>' + c.patientName + '</b>' : '') + '</div>' +
+            (c.notes ? '<div class="pt-step-note">' + c.notes + '</div>' : '') +
+            '<div class="pt-step-actions">' +
+              '<button type="button" class="' + btnClass + '" data-ex="' + safeExAttr + '" data-side="' + c.side + '" data-reps="' + c.reps + '">' + btnLabel + '</button>' +
+              (c.canDelete ? '<button type="button" class="danger pt-del-rx-btn" data-id="' + c.docId + '" style="width:auto;padding:0 12px">Remove</button>' : '') +
+            '</div>' +
           '</div>' +
         '</div>'
       );
@@ -579,6 +685,16 @@ import {
   }
 
   window.addEventListener("physiotrack:saved", renderProgramCards);
+
+  document.getElementById("ptStartNextBtn").addEventListener("click", function () {
+    if (nextExercisePayload) {
+      loadAssignedExercise(
+        nextExercisePayload.title,
+        nextExercisePayload.side,
+        nextExercisePayload.reps
+      );
+    }
+  });
 
   document.getElementById("ptCopyUidBtn").addEventListener("click", function () {
     var code = document.getElementById("ptMyUid").textContent;
@@ -650,7 +766,7 @@ import {
   });
 
   // =========================================================================
-  // 5. AUTH & REAL-TIME FIRESTORE LISTENER
+  // 4. AUTH & REAL-TIME FIRESTORE LISTENER
   // =========================================================================
   var unsubPrograms = null;
 
@@ -680,11 +796,12 @@ import {
 
     if (!user) {
       isClinician = false;
-      headingEl.textContent = "Assigned Rehabilitation Program";
+      headingEl.textContent = "Daily Rehab Playlist";
       subEl.textContent = "Sign in to view exercises assigned by your physiotherapist.";
       shareDetails.style.display = "none";
       rxBox.style.display = "none";
-      document.getElementById("ptDailyBox").style.display = "none";
+      document.getElementById("ptWeekStrip").style.display = "none";
+      document.getElementById("ptHeroBox").style.display = "none";
       document.getElementById("ptListHeader").style.display = "none";
       listEl.innerHTML = "";
       return;
@@ -695,10 +812,10 @@ import {
     shareDetails.style.display = isClinician ? "none" : "block";
     document.getElementById("ptMyUid").textContent = user.uid;
 
-    headingEl.textContent = isClinician ? "Clinician Prescription Console" : "Assigned Rehabilitation Program";
+    headingEl.textContent = isClinician ? "Clinician Prescription Console" : "Daily Rehab Playlist";
     subEl.textContent = isClinician
       ? "Select a patient by name to view or assign their rehabilitation exercises."
-      : "Tap Load Exercise to launch camera-guided tracking automatically.";
+      : "Follow your step-by-step plan and track weekly consistency.";
 
     if (isClinician) {
       await loadPatientMenu(user.uid);
