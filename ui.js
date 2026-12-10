@@ -1,4 +1,4 @@
-// ui.js - 5-Tab Navigation, Watch Demo Pinning & Strict Profile Docking
+// ui.js - 5-Tab Navigation, Watch Demo & Stretching Pinning, and Strict Profile Docking
 (function () {
   var css = document.createElement("style");
   css.textContent =
@@ -42,6 +42,10 @@
     return txt.indexOf("watch demo") !== -1 || txt.indexOf("exercise demo") !== -1;
   }
 
+  function isStretchElement(el) {
+    return Boolean(el && el.nodeType === 1 && el.classList.contains("pt-stretch-card"));
+  }
+
   function findWatchDemoCard() {
     var direct = Array.from(wrap.children).find(isWatchDemoElement);
     if (direct) return direct;
@@ -64,12 +68,35 @@
     return null;
   }
 
+  function findStretchCard() {
+    var direct = Array.from(wrap.children).find(isStretchElement);
+    if (direct) return direct;
+
+    // Rescue Stretch card if it was previously docked into profCard
+    var profCard = document.querySelector(".pt-prof-card");
+    if (profCard) {
+      var rescued = Array.from(profCard.children).find(isStretchElement);
+      if (rescued) {
+        rescued.classList.remove("pt-docked-auth");
+        rescued.style.display = "";
+        if (camCard && camCard.nextSibling) {
+          wrap.insertBefore(rescued, camCard.nextSibling);
+        } else {
+          wrap.appendChild(rescued);
+        }
+        return rescued;
+      }
+    }
+    return null;
+  }
+
   function syncAuthAndTheme() {
     var profCard = document.querySelector(".pt-prof-card");
     if (!profCard) return;
 
-    // Keep Watch Demo inside .wrap (never inside Profile)
+    // Keep Watch Demo and Stretching inside .wrap (never inside Profile)
     findWatchDemoCard();
+    findStretchCard();
 
     var themeBar = document.querySelector(".pt-theme-bar");
     if (themeBar && !profCard.contains(themeBar)) {
@@ -81,7 +108,7 @@
     Array.from(wrap.children).forEach(function (el) {
       if (el === setupCard || el === camCard || el === histCard || el === profCard) return;
       if (el.tagName === "H1" || el.classList.contains("sub") || el.classList.contains("disclaimer-bar")) return;
-      if (isWatchDemoElement(el)) return;
+      if (isWatchDemoElement(el) || isStretchElement(el)) return;
       if (
         el.classList.contains("pt-prog-card") || el.classList.contains("pt-streak-card") ||
         el.classList.contains("pt-assess-card") || el.classList.contains("pt-rep-card") ||
@@ -108,20 +135,27 @@
       b.classList.toggle("active", b.getAttribute("data-tab") === tab);
     });
 
+    // Exercise tab
     if (setupCard) setupCard.classList.toggle("pt-tab-hide", tab !== "exercise");
     if (camCard) camCard.classList.toggle("pt-tab-hide", tab !== "exercise" && tab !== "posture");
 
     var demoCard = findWatchDemoCard();
     if (demoCard) demoCard.classList.toggle("pt-tab-hide", tab !== "exercise");
 
+    var stretchCard = findStretchCard();
+    if (stretchCard) stretchCard.classList.toggle("pt-tab-hide", tab !== "exercise");
+
+    // Program tab
     var progCard = document.querySelector(".pt-prog-card");
     var streakCard = document.querySelector(".pt-streak-card");
     if (progCard) progCard.classList.toggle("pt-tab-hide", tab !== "program");
     if (streakCard) streakCard.classList.toggle("pt-tab-hide", tab !== "program");
 
+    // Posture tab
     var assessCard = document.querySelector(".pt-assess-card");
     if (assessCard) assessCard.classList.toggle("pt-tab-hide", tab !== "posture");
 
+    // History tab
     if (histCard) histCard.classList.toggle("pt-tab-hide", tab !== "history");
     var repCard = document.querySelector(".pt-rep-card");
     var chartCard = document.querySelector(".pt-chart-card");
@@ -130,6 +164,7 @@
     if (chartCard) chartCard.classList.toggle("pt-tab-hide", tab !== "history");
     if (clinicCard) clinicCard.classList.toggle("pt-tab-hide", tab !== "history");
 
+    // Profile tab
     var profCard = document.querySelector(".pt-prof-card");
     if (profCard) profCard.classList.toggle("pt-tab-hide", tab !== "profile");
   }
