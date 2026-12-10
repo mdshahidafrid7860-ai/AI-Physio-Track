@@ -1,8 +1,8 @@
-// programs.js - Restored PT Patient Selector, Patient Assigned Program & Working Load Exercise
+// programs.js - Clinician Patient Selection by Name, Assigned Program & Load Exercise
 import { getApps } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
 import {
-  getFirestore, doc, getDoc, getDocs, setDoc, deleteDoc, collection, query, where, onSnapshot
+  getFirestore, doc, getDoc, getDocs, setDoc, deleteDoc, collection, onSnapshot
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 
 (function () {
@@ -30,10 +30,24 @@ import {
     "@media(max-width:480px){.pt-rx-grid{grid-template-columns:1fr}}";
   document.head.appendChild(css);
 
+  var patientNameMap = {}; // { [uid]: "Patient Full Name" }
+
   function uid() {
     return (window.crypto && crypto.randomUUID)
       ? crypto.randomUUID()
       : String(Date.now()) + Math.random().toString(16).slice(2);
+  }
+
+  function formatReadableName(data, fallbackId) {
+    if (data) {
+      var n = (data.name || data.fullName || data.displayName || data.patientName || "").trim();
+      if (n) return n;
+      if (data.email && data.email.indexOf("@") !== -1) {
+        var prefix = data.email.split("@")[0].replace(/[._-]+/g, " ");
+        return prefix.replace(/\b\w/g, function (c) { return c.toUpperCase(); });
+      }
+    }
+    return "Patient (" + String(fallbackId).slice(0, 6) + ")";
   }
 
   // =========================================================================
@@ -124,7 +138,7 @@ import {
   }
 
   // =========================================================================
-  // 2. PROGRAM CARD UI (PATIENT VIEW + PT PATIENT SELECTOR MENU)
+  // 2. PROGRAM CARD UI (PATIENT VIEW + PT NAME-BASED PATIENT SELECTOR)
   // =========================================================================
   var progCard = document.createElement("div");
   progCard.className = "card pt-prog-card";
@@ -137,17 +151,17 @@ import {
     '</div>' +
     '<div class="pt-prog-list" id="ptProgList"></div>' +
 
-    // Clinician Prescription Form with Patient Selector Menu
+    // Clinician Prescription Form (Select Patient by Name)
     '<div class="pt-rx-form" id="ptPhysioRxBox" style="display:none">' +
       '<h3 style="margin:0 0 6px;font-size:1rem;color:var(--teal)">Assign Exercise to Patient (Clinician)</h3>' +
       '<div class="pt-rx-grid">' +
         '<div>' +
-          '<label for="ptRxPatientSel">Select Patient</label>' +
-          '<select id="ptRxPatientSel"><option value="">Loading patients…</option></select>' +
+          '<label for="ptRxPatientSearch">Search Patient Name</label>' +
+          '<input id="ptRxPatientSearch" placeholder="Type patient name to filter…">' +
         '</div>' +
         '<div>' +
-          '<label for="ptRxPatientUid">Or Enter Patient ID</label>' +
-          '<input id="ptRxPatientUid" placeholder="Auto-filled or paste ID">' +
+          '<label for="ptRxPatientSel">Select Patient (by Name)</label>' +
+          '<select id="ptRxPatientSel"><option value="">Loading patients…</option></select>' +
         '</div>' +
         '<div>' +
           '<label for="ptRxCatSel">Exercise Category</label>' +
@@ -177,16 +191,45 @@ import {
   var wrap = document.querySelector(".wrap");
   if (wrap) wrap.appendChild(progCard);
 
-  // Sync Patient Selector dropdown -> Patient UID input & filter assigned list
   var ptPatientSel = document.getElementById("ptRxPatientSel");
-  var ptPatientUidInput = document.getElementById("ptRxPatientUid");
-  ptPatientSel.addEventListener("change", function () {
-    if (ptPatientSel.value) {
-      ptPatientUidInput.value = ptPatientSel.value;
+  var ptPatientSearch = document.getElementById("ptRxPatientSearch");
+  var allPatientsList = []; // [{ id, name, email, displayLabel }]
+
+  function renderPatientDropdown(filterText) {
+    var q = (filterText || "").trim().toLowerCase();
+    var filtered = allPatientsList.filter(function (p) {
+      return !q || p.name.toLowerCase().indexOf(q) !== -1 || (p.email && p.email.toLowerCase().indexOf(q) !== -1);
+    });
+
+    ptPatientSel.innerHTML = "";
+    if (!filtered.length) {
+      ptPatientSel.innerHTML = '<option value="">No matching patients found</option>';
+      return;
     }
+
+    var placeholder = document.createElement("option");
+    placeholder.value = "";
+    placeholder.textContent = "-- Select Patient (" + filtered.length + ") --";
+    ptPatientSel.appendChild(placeholder);
+
+    filtered.forEach(function (p) {
+      var opt = document.createElement("option");
+      opt.value = p.id;
+      opt.textContent = p.displayLabel;
+      ptPatientSel.appendChild(opt);
+    });
+
+    // Auto-select if search narrows down to 1 exact patient
+    if (q && filtered.length === 1) {
+      ptPatientSel.value = filtered[0].id;
+    }
+  }
+
+  ptPatientSearch.addEventListener("input", function () {
+    renderPatientDropdown(ptPatientSearch.value);
   });
 
-  // Build PT Category & Exercise dropdowns without disturbing the main Exercise tab
+  // Build PT Category & Exercise dropdowns
   var EXERCISE_CATALOG = {
     "Shoulder": ["Shoulder flexion (arm forward)", "Shoulder abduction (arm to side)", "Scaption (arm at 45° angle)", "Overhead reach (both arms)", "Shoulder extension (arm behind)", "Wall slide / overhead press", "Front raise (to shoulder height)", "Lateral raise (to shoulder height)"],
     "Elbow & Forearm": ["Elbow flexion (bicep curl)", "Elbow extension (straightening)", "Overhead triceps extension", "Hammer curl (neutral grip)", "Shoulder-height elbow bend"],
@@ -216,10 +259,11 @@ import {
   rxCatSel.addEventListener("change", updateRxExercises);
   updateRxExercises();
 
-  // Populate Patient Dropdown from Firestore users/patients collections
+  // Populate Patient Dropdown sorted alphabetically by Name
   async function loadPatientMenu(physioUid) {
     var found = new Map();
-    var collectionsToCheck = ["users", "patients", "clinic_patients"];
+    var collectionsToCheck = ["users", "patients", "clinic_patients", "roles"];
+
     for (var i = 0; i < collectionsToCheck.length; i++) {
       try {
         var snap = await getDocs(collection(db, collectionsToCheck[i]));
@@ -227,31 +271,32 @@ import {
           var data = d.data() || {};
           var pId = data.uid || data.patientUid || data.patientId || d.id;
           if (!pId || pId === physioUid) return;
-          if (data.role === "physio" || data.role === "clinician") return;
-          var label = data.name || data.displayName || data.fullName || data.email || ("Patient " + pId.slice(0, 6));
-          if (!found.has(pId)) {
-            found.set(pId, label + (data.email && data.name ? " (" + data.email + ")" : ""));
+          var role = (data.role || data.userType || "").toLowerCase();
+          if (role === "physio" || role === "physiotherapist" || role === "clinician") return;
+
+          var cleanName = formatReadableName(data, pId);
+          var existing = found.get(pId);
+          // Prefer real name over email-derived fallback
+          if (!existing || (data.name || data.displayName || data.fullName)) {
+            var emailStr = data.email || (existing && existing.email) || "";
+            found.set(pId, {
+              id: pId,
+              name: cleanName,
+              email: emailStr,
+              displayLabel: emailStr && cleanName.toLowerCase() !== emailStr.toLowerCase()
+                ? cleanName + " — " + emailStr
+                : cleanName
+            });
+            patientNameMap[pId] = cleanName;
           }
         });
       } catch (e) {}
     }
 
-    ptPatientSel.innerHTML = "";
-    if (found.size === 0) {
-      ptPatientSel.innerHTML = '<option value="">No registered patients found — enter ID manually</option>';
-      return;
-    }
-    var defOpt = document.createElement("option");
-    defOpt.value = "";
-    defOpt.textContent = "-- Choose a Patient (" + found.size + ") --";
-    ptPatientSel.appendChild(defOpt);
-
-    found.forEach(function (label, id) {
-      var opt = document.createElement("option");
-      opt.value = id;
-      opt.textContent = label;
-      ptPatientSel.appendChild(opt);
+    allPatientsList = Array.from(found.values()).sort(function (a, b) {
+      return a.name.localeCompare(b.name);
     });
+    renderPatientDropdown(ptPatientSearch.value);
   }
 
   document.getElementById("ptCopyUidBtn").addEventListener("click", function () {
@@ -285,7 +330,8 @@ import {
 
   document.getElementById("ptRxAssignBtn").addEventListener("click", async function () {
     if (!auth.currentUser) return;
-    var pUid = (ptPatientUidInput.value || ptPatientSel.value || "").trim();
+    var pUid = (ptPatientSel.value || "").trim();
+    var pName = patientNameMap[pUid] || (ptPatientSel.selectedOptions[0] ? ptPatientSel.selectedOptions[0].textContent.split(" — ")[0] : "Patient");
     var exName = rxExSel.value;
     var side = document.getElementById("ptRxSide").value;
     var sets = parseInt(document.getElementById("ptRxSets").value, 10) || 3;
@@ -294,7 +340,7 @@ import {
     var msg = document.getElementById("ptRxMsg");
 
     if (!pUid) {
-      msg.textContent = "Please select a patient from the menu or enter their ID.";
+      msg.textContent = "Please select a patient by name from the dropdown.";
       msg.style.color = "var(--red)";
       return;
     }
@@ -304,6 +350,7 @@ import {
         patientId: pUid,
         patientUid: pUid,
         userId: pUid,
+        patientName: pName,
         physioId: auth.currentUser.uid,
         exercise: exName,
         side: side,
@@ -312,7 +359,7 @@ import {
         notes: notes,
         assignedAt: new Date().toISOString()
       });
-      msg.textContent = "Assigned \"" + exName + "\" to patient!";
+      msg.textContent = "Assigned \"" + exName + "\" to " + pName + "!";
       msg.style.color = "var(--teal)";
       document.getElementById("ptRxNotes").value = "";
     } catch (err) {
@@ -322,7 +369,7 @@ import {
   });
 
   // =========================================================================
-  // 3. REAL-TIME FIRESTORE SYNC (SUPPORTS ALL PATIENT ID & PROGRAM FORMATS)
+  // 3. REAL-TIME FIRESTORE SYNC (DISPLAYS PATIENT NAMES ON ASSIGNED CARDS)
   // =========================================================================
   var unsubPrograms = null;
 
@@ -359,17 +406,18 @@ import {
       return;
     }
 
-    uidBar.style.display = "flex";
-    document.getElementById("ptMyUid").textContent = user.uid;
-    subEl.textContent = "Tap Load Exercise to configure the camera tracker automatically.";
-
     var isPhysio = await checkIsPhysio(user);
     rxBox.style.display = isPhysio ? "block" : "none";
+    uidBar.style.display = isPhysio ? "none" : "flex";
+    document.getElementById("ptMyUid").textContent = user.uid;
+    subEl.textContent = isPhysio
+      ? "Select a patient by name below to prescribe exercises."
+      : "Tap Load Exercise to configure the camera tracker automatically.";
+
     if (isPhysio) {
-      loadPatientMenu(user.uid);
+      await loadPatientMenu(user.uid);
     }
 
-    // Listen to programs collection and match any patient ID field or embedded exercises array
     unsubPrograms = onSnapshot(collection(db, "programs"), function (snap) {
       var cards = [];
 
@@ -383,13 +431,14 @@ import {
 
         if (!isForThisPatient && !isByThisPhysio) return;
 
-        // Format A: Document contains an `exercises` array
+        var resolvedPatientName = item.patientName || patientNameMap[targetPatient] || ("Patient (" + String(targetPatient).slice(0, 6) + ")");
+
         if (Array.isArray(item.exercises)) {
           item.exercises.forEach(function (exObj) {
             cards.push({
               docId: d.id,
               canDelete: false,
-              patientLabel: targetPatient,
+              patientName: resolvedPatientName,
               title: exObj.exercise || exObj.name || "Prescribed Exercise",
               side: exObj.side || "Right",
               reps: exObj.reps || 10,
@@ -398,11 +447,10 @@ import {
             });
           });
         } else {
-          // Format B: One document per prescribed exercise
           cards.push({
             docId: d.id,
             canDelete: isPhysio,
-            patientLabel: targetPatient,
+            patientName: resolvedPatientName,
             title: item.exercise || item.exerciseName || item.title || item.name || "Prescribed Exercise",
             side: item.side || "Right",
             reps: item.reps || 10,
@@ -413,7 +461,7 @@ import {
       });
 
       if (!cards.length) {
-        listEl.innerHTML = '<p class="small">' + (isPhysio ? "No exercises assigned yet. Select a patient below to assign exercises." : "No exercises assigned yet. Share your Patient ID above with your physiotherapist.") + '</p>';
+        listEl.innerHTML = '<p class="small">' + (isPhysio ? "No exercises assigned yet. Choose a patient by name below to assign exercises." : "No exercises assigned yet.") + '</p>';
         return;
       }
 
@@ -422,7 +470,7 @@ import {
         return (
           '<div class="pt-prog-item">' +
             '<div class="pt-prog-title">' + c.title + '</div>' +
-            '<div class="pt-prog-meta">' + c.sets + ' sets &times; ' + c.reps + ' reps &middot; ' + c.side + ' side' + (isPhysio ? ' &middot; Patient: ' + String(c.patientLabel).slice(0, 8) + '…' : '') + '</div>' +
+            '<div class="pt-prog-meta">' + c.sets + ' sets &times; ' + c.reps + ' reps &middot; ' + c.side + ' side' + (isPhysio ? ' &middot; Assigned to: <b>' + c.patientName + '</b>' : '') + '</div>' +
             (c.notes ? '<div class="pt-prog-note">Note: ' + c.notes + '</div>' : '') +
             '<div class="pt-prog-actions">' +
               '<button type="button" class="main pt-load-ex-btn" data-ex="' + safeExAttr + '" data-side="' + c.side + '" data-reps="' + c.reps + '">Load Exercise</button>' +
