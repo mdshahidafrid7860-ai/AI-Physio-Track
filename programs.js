@@ -1,8 +1,8 @@
-// programs.js - Real Patient Names (Auto-Directory Sync + Individual User Lookup + Rename)
+// programs.js - Real Patient Names (Auto-Directory Sync + Individual User Lookup + Rename) - FIXED
 import { getApps } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
 import {
-  getFirestore, doc, getDoc, getDocs, setDoc, deleteDoc, collection, onSnapshot
+  getFirestore, doc, getDoc, getDocs, setDoc, deleteDoc, collection, onSnapshot, query, where
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 
 (function () {
@@ -18,6 +18,8 @@ import {
   var currentUserObj = null;
   var isClinician = false;
   var nextExercisePayload = null;
+  var authToken = 0;      // guards against stale async auth callbacks
+  var menuToken = 0;      // guards against overlapping patient-menu loads
 
   var css = document.createElement("style");
   css.textContent =
@@ -94,10 +96,24 @@ import {
     "Balance & Mobility": ["Single-leg knee lift hold", "Dynamic hamstring sweep", "Jumping jack arm raise", "Step-back reach overhead"]
   };
 
+  var PHYSIO_ROLES = ["physio", "physiotherapist", "clinician", "doctor"];
+
   function uid() {
     return (window.crypto && crypto.randomUUID)
       ? crypto.randomUUID()
       : String(Date.now()) + Math.random().toString(16).slice(2);
+  }
+
+  // FIX: escape all user/database text before putting it in innerHTML
+  function esc(s) {
+    return String(s == null ? "" : s)
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+  }
+
+  // FIX: placeholders like "Patient" or "Patient (abc123)" are NOT real names
+  function isPlaceholderName(n) {
+    return !n || /^patient(\s*\(.*\))?$/i.test(String(n).trim());
   }
 
   // Extract real human name from any user/profile document structure
@@ -109,7 +125,7 @@ import {
       data.lastName || nested.lastName || ""
     ].join(" ").trim();
 
-    var raw = (
+    var raw = String(
       data.name ||
       data.fullName ||
       data.displayName ||
@@ -123,9 +139,9 @@ import {
       ""
     ).trim();
 
-    if (raw && !/^patient\s*\(/i.test(raw)) return raw;
+    if (raw && !isPlaceholderName(raw)) return raw;
 
-    var email = (data.email || data.patientEmail || nested.email || "").trim();
+    var email = String(data.email || data.patientEmail || nested.email || "").trim();
     if (email && email.indexOf("@") !== -1) {
       var prefix = email.split("@")[0].replace(/[._-]+/g, " ");
       return prefix.replace(/\b\w/g, function (c) { return c.toUpperCase(); });
@@ -140,15 +156,17 @@ import {
   }
 
   function getSessionHistory() {
-    try { return JSON.parse(localStorage.getItem(HISTORY_KEY) || "[]"); }
-    catch (e) { return []; }
+    try {
+      var parsed = JSON.parse(localStorage.getItem(HISTORY_KEY) || "[]");
+      return Array.isArray(parsed) ? parsed : [];
+    } catch (e) { return []; }
   }
 
   function getTodayCompletedSet() {
     var done = new Set();
     var todayStr = new Date().toLocaleDateString();
     getSessionHistory().forEach(function (s) {
-      if (s && s.date === todayStr && s.exercise) {
+      if (s && s.date === todayStr && typeof s.exercise === "string") {
         done.add(s.exercise.trim().toLowerCase());
       }
     });
@@ -201,42 +219,51 @@ import {
 
     var rawName = (exName || "").indexOf(" — ") !== -1 ? exName.split(" — ")[1] : exName;
     var cleanTarget = (rawName || "").trim().toLowerCase();
-    var matchedCat = null;
-    var matchedExVal = null;
+
+    // remember the user's current selection so a failed search doesn't leave the UI changed
+    var prevCat = catSel.value;
+    var prevEx = exSel.value;
 
     var cats = Array.from(catSel.options).map(function (o) { return o.value; });
-    for (var i = 0; i < cats.length; i++) {
+    var exactHit = null, partialHit = null;
+
+    // FIX: two passes — an exact match in ANY category beats a partial match in an earlier one
+    for (var i = 0; i < cats.length && !exactHit; i++) {
       catSel.value = cats[i];
       catSel.dispatchEvent(new Event("change"));
-
       var opts = Array.from(exSel.options);
-      var exact = opts.find(function (o) { return o.textContent.trim().toLowerCase() === cleanTarget; });
-      var partial = opts.find(function (o) {
-        var t = o.textContent.trim().toLowerCase();
-        var base = t.split(" (")[0];
-        return t.indexOf(cleanTarget) !== -1 || (base.length > 3 && cleanTarget.indexOf(base) !== -1);
-      });
 
-      if (exact || partial) {
-        matchedCat = cats[i];
-        matchedExVal = (exact || partial).value;
-        break;
+      var exact = opts.find(function (o) { return o.textContent.trim().toLowerCase() === cleanTarget; });
+      if (exact) { exactHit = { cat: cats[i], val: exact.value }; break; }
+
+      if (!partialHit) {
+        var partial = opts.find(function (o) {
+          var t = o.textContent.trim().toLowerCase();
+          var base = t.split(" (")[0];
+          return (cleanTarget && t.indexOf(cleanTarget) !== -1) || (base.length > 3 && cleanTarget.indexOf(base) !== -1);
+        });
+        if (partial) partialHit = { cat: cats[i], val: partial.value };
       }
     }
 
-    if (!matchedCat || matchedExVal === null) {
+    var hit = exactHit || partialHit;
+    if (!hit) {
+      catSel.value = prevCat;
+      catSel.dispatchEvent(new Event("change"));
+      exSel.value = prevEx;
+      exSel.dispatchEvent(new Event("change"));
       alert("Exercise \"" + rawName + "\" was not found in the library.");
       return false;
     }
 
-    catSel.value = matchedCat;
+    catSel.value = hit.cat;
     catSel.dispatchEvent(new Event("change"));
-    exSel.value = matchedExVal;
+    exSel.value = hit.val;
     exSel.dispatchEvent(new Event("change"));
 
     if (sideSel && sideLabel) {
       var isLeft = String(sideLabel).toLowerCase().indexOf("left") !== -1;
-      sideSel.value = isLeft ? "0" : "1";
+      sideSel.value = isLeft ? "0" : "1"; // "Both" defaults to right
       sideSel.dispatchEvent(new Event("change"));
     }
 
@@ -324,8 +351,8 @@ import {
       '<details class="pt-link-box" id="ptAddPatientDetails">' +
         '<summary style="cursor:pointer;font-size:.83rem;color:var(--teal);font-weight:700">+ Add / Save New Patient Name</summary>' +
         '<div class="pt-rx-grid" style="margin-top:8px">' +
-          '<div><label>Patient Full Name</label><input id="ptNewPatName" placeholder="e.g., Rahul Sharma"></div>' +
-          '<div><label>Patient ID (from patient\'s app)</label><input id="ptNewPatUid" placeholder="Paste Patient ID"></div>' +
+          '<div><label for="ptNewPatName">Patient Full Name</label><input id="ptNewPatName" placeholder="e.g., Rahul Sharma"></div>' +
+          '<div><label for="ptNewPatUid">Patient ID (from patient\'s app)</label><input id="ptNewPatUid" placeholder="Paste Patient ID"></div>' +
         '</div>' +
         '<button type="button" id="ptSaveNewPatBtn" style="min-height:38px;font-size:.86rem;border-color:var(--teal);color:var(--teal)">Save Patient Name</button>' +
       '</details>' +
@@ -335,7 +362,7 @@ import {
         '<div><label for="ptRxSide">Target Side</label><select id="ptRxSide"><option value="Right">Right Side</option><option value="Left">Left Side</option><option value="Both">Both Sides</option></select></div>' +
         '<div><label>Sets &times; Reps</label><div style="display:grid;grid-template-columns:1fr 1fr;gap:6px"><input id="ptRxSets" type="number" value="3" min="1" max="10" placeholder="Sets"><input id="ptRxReps" type="number" value="10" min="1" max="50" placeholder="Reps"></div></div>' +
       '</div>' +
-      '<div style="margin-bottom:8px"><label>Clinical Precautions / Cue Notes</label><input id="ptRxNotes" placeholder="e.g., Keep motion slow and controlled"></div>' +
+      '<div style="margin-bottom:8px"><label for="ptRxNotes">Clinical Precautions / Cue Notes</label><input id="ptRxNotes" placeholder="e.g., Keep motion slow and controlled"></div>' +
       '<button type="button" id="ptRxAssignBtn" class="main full">Assign Exercise to Patient</button>' +
       '<p class="small" id="ptRxMsg"></p>' +
     '</div>' +
@@ -353,6 +380,7 @@ import {
 
   var wrap = document.querySelector(".wrap");
   if (wrap) wrap.appendChild(progCard);
+  else document.body.appendChild(progCard); // FIX: don't silently vanish if .wrap is missing
 
   var ptPatientSel = document.getElementById("ptRxPatientSel");
   var ptPatientSearch = document.getElementById("ptRxPatientSearch");
@@ -380,7 +408,10 @@ import {
     var prevSelected = ptPatientSel.value;
     var q = (filterText || "").trim().toLowerCase();
     var filtered = allPatientsList.filter(function (p) {
-      return !q || p.name.toLowerCase().indexOf(q) !== -1 || (p.email && p.email.toLowerCase().indexOf(q) !== -1) || p.id.toLowerCase().indexOf(q) !== -1;
+      return !q ||
+        p.name.toLowerCase().indexOf(q) !== -1 ||
+        (p.email && p.email.toLowerCase().indexOf(q) !== -1) ||
+        p.id.toLowerCase().indexOf(q) !== -1;
     });
 
     ptPatientSel.innerHTML = "";
@@ -421,88 +452,99 @@ import {
   // =========================================================================
   // 3. DEEP NAME LOOKUP ACROSS ALL COLLECTIONS & INDIVIDUAL USER DOCS
   // =========================================================================
+  // Source priority: a name the physio typed (physio_roster) always wins.
+  var SOURCE_RANK = {
+    physio_roster: 5, patient_directory: 4, users: 3, patients: 3,
+    clinic_patients: 3, roles: 2, programs: 1, sessions: 1, assessments: 1
+  };
+
   async function loadPatientMenu(physioUid) {
+    var myToken = ++menuToken;
     var statusEl = document.getElementById("ptRosterStatus");
     if (statusEl) statusEl.textContent = "Resolving patient names…";
 
     var found = new Map();
 
-    function upsertPatient(pId, data) {
+    function upsertPatient(pId, data, source) {
       if (!pId || pId === physioUid) return;
-      var role = ((data && (data.role || data.userType)) || "").toLowerCase();
-      if (role === "physio" || role === "physiotherapist" || role === "clinician" || role === "doctor") return;
+      var role = String((data && (data.role || data.userType)) || "").toLowerCase();
+      if (PHYSIO_ROLES.indexOf(role) !== -1) return;
 
+      var rank = SOURCE_RANK[source] || 1;
       var existing = found.get(pId);
       var explicitName = extractExplicitName(data);
       var emailStr = (data && (data.email || data.patientEmail)) || (existing && existing.email) || "";
 
-      var resolvedName = explicitName || (existing && existing.hasRealName ? existing.name : "") || formatReadableName(null, pId);
-      var hasRealName = Boolean(explicitName || (existing && existing.hasRealName));
+      var name, hasRealName, bestRank;
+      if (explicitName && (!existing || !existing.hasRealName || rank >= existing.rank)) {
+        name = explicitName; hasRealName = true; bestRank = rank;
+      } else if (existing) {
+        name = existing.name; hasRealName = existing.hasRealName; bestRank = existing.rank;
+      } else {
+        name = formatReadableName(null, pId); hasRealName = false; bestRank = rank;
+      }
 
       found.set(pId, {
-        id: pId,
-        name: resolvedName,
-        email: emailStr,
-        hasRealName: hasRealName,
-        displayLabel: resolvedName
+        id: pId, name: name, email: emailStr,
+        hasRealName: hasRealName, rank: bestRank, displayLabel: name
       });
-      patientNameMap[pId] = resolvedName;
     }
 
-    // 1. Scan all readable collections first
+    // 1. Scan collections in parallel (much faster than one-by-one)
     var collections = ["physio_roster", "patient_directory", "users", "roles", "patients", "clinic_patients", "programs", "sessions", "assessments"];
-    for (var i = 0; i < collections.length; i++) {
-      try {
-        var snap = await getDocs(collection(db, collections[i]));
-        snap.forEach(function (d) {
-          var data = d.data() || {};
-          if (collections[i] === "physio_roster" && data.physioId && data.physioId !== physioUid) return;
-          var pId = data.patientId || data.patientUid || data.userId || data.uid || d.id;
-          upsertPatient(pId, data);
-        });
-      } catch (e) {}
-    }
+    var ID_ONLY = { programs: 1, sessions: 1, assessments: 1 }; // doc id is NOT a patient id here
 
-    // 2. For any patient still showing fallback ID, fetch their individual `users/{pId}` & `patient_directory/{pId}` doc
-    var unresolvedIds = [];
-    found.forEach(function (val, key) {
-      if (!val.hasRealName) unresolvedIds.push(key);
+    var snaps = await Promise.all(collections.map(function (c) {
+      return getDocs(collection(db, c)).then(function (s) { return { c: c, snap: s }; }).catch(function () { return null; });
+    }));
+    if (myToken !== menuToken) return; // a newer load started
+
+    snaps.forEach(function (r) {
+      if (!r) return;
+      r.snap.forEach(function (d) {
+        var data = d.data() || {};
+        // FIX: skip records that belong to other physios
+        if ((r.c === "physio_roster" || r.c === "programs") && data.physioId && data.physioId !== physioUid) return;
+        var pId = data.patientId || data.patientUid || data.userId || data.uid || (ID_ONLY[r.c] ? "" : d.id);
+        upsertPatient(pId, data, r.c);
+      });
     });
 
+    // 2. Individual lookups for anyone still without a real name
+    var unresolvedIds = [];
+    found.forEach(function (val, key) { if (!val.hasRealName) unresolvedIds.push(key); });
+
     await Promise.all(unresolvedIds.map(async function (pId) {
-      var singlePaths = [
-        doc(db, "patient_directory", pId),
-        doc(db, "users", pId),
-        doc(db, "roles", pId),
-        doc(db, "patients", pId)
-      ];
-      for (var k = 0; k < singlePaths.length; k++) {
+      var singles = [["patient_directory", pId], ["users", pId], ["roles", pId], ["patients", pId]];
+      for (var k = 0; k < singles.length; k++) {
         try {
-          var s = await getDoc(singlePaths[k]);
+          var s = await getDoc(doc(db, singles[k][0], singles[k][1]));
           if (s.exists()) {
-            upsertPatient(pId, s.data());
+            upsertPatient(pId, s.data(), singles[k][0]);
             if (found.get(pId) && found.get(pId).hasRealName) break;
           }
         } catch (e) {}
       }
     }));
+    if (myToken !== menuToken) return;
 
-    // 3. Disambiguate duplicate names with email or short ID
+    // 3. Disambiguate duplicate names
     var nameCounts = {};
     found.forEach(function (p) {
       var key = p.name.toLowerCase();
       nameCounts[key] = (nameCounts[key] || 0) + 1;
     });
+    patientNameMap = {};
     found.forEach(function (p) {
       if (nameCounts[p.name.toLowerCase()] > 1 && p.hasRealName) {
         p.displayLabel = p.email ? p.name + " (" + p.email + ")" : p.name + " (" + p.id.slice(0, 5) + ")";
       } else {
         p.displayLabel = p.name;
       }
+      patientNameMap[p.id] = p.name;
     });
 
     allPatientsList = Array.from(found.values()).sort(function (a, b) {
-      // Put patients with real names first, sorted alphabetically
       if (a.hasRealName !== b.hasRealName) return a.hasRealName ? -1 : 1;
       return a.name.localeCompare(b.name);
     });
@@ -522,7 +564,7 @@ import {
     if (!auth.currentUser || !ptPatientSel.value) return;
     var pUid = ptPatientSel.value;
     var currentLabel = patientNameMap[pUid] || "";
-    var newName = prompt("Enter real name for this patient:", /^Patient \(/.test(currentLabel) ? "" : currentLabel);
+    var newName = prompt("Enter real name for this patient:", isPlaceholderName(currentLabel) ? "" : currentLabel);
     if (!newName || !newName.trim()) return;
 
     var clean = newName.trim();
@@ -535,7 +577,7 @@ import {
       }, { merge: true });
       await loadPatientMenu(auth.currentUser.uid);
       ptPatientSel.value = pUid;
-      renameBtn.style.display = "inline-block";
+      renameBtn.style.display = ptPatientSel.value ? "inline-block" : "none";
       renderProgramCards();
     } catch (err) {
       alert("Could not save name: " + err.message);
@@ -564,13 +606,15 @@ import {
         patientId: pUid,
         name: pName,
         addedAt: new Date().toISOString()
-      });
+      }, { merge: true });
       document.getElementById("ptNewPatName").value = "";
       document.getElementById("ptNewPatUid").value = "";
       document.getElementById("ptAddPatientDetails").open = false;
       await loadPatientMenu(auth.currentUser.uid);
+      ptPatientSearch.value = "";           // FIX: clear filter so the new patient is visible
+      renderPatientDropdown("");
       ptPatientSel.value = pUid;
-      renameBtn.style.display = "inline-block";
+      renameBtn.style.display = ptPatientSel.value ? "inline-block" : "none";
       renderProgramCards();
       msg.textContent = "Saved " + pName + " to your patient list!";
       msg.style.color = "var(--teal)";
@@ -609,7 +653,9 @@ import {
         if (targetPatient !== currentUserObj.uid) return;
       }
 
-      var resolvedName = patientNameMap[targetPatient] || item.patientName || formatReadableName(null, targetPatient);
+      var resolvedName = patientNameMap[targetPatient] ||
+        (isPlaceholderName(item.patientName) ? "" : item.patientName) ||
+        formatReadableName(null, targetPatient);
 
       if (Array.isArray(item.exercises)) {
         item.exercises.forEach(function (exObj) {
@@ -617,11 +663,11 @@ import {
             docId: d.id,
             canDelete: false,
             patientName: resolvedName,
-            title: exObj.exercise || exObj.name || "Prescribed Exercise",
-            side: exObj.side || "Right",
+            title: String(exObj.exercise || exObj.name || "Prescribed Exercise"),
+            side: String(exObj.side || "Right"),
             reps: exObj.reps || 10,
             sets: exObj.sets || 3,
-            notes: exObj.notes || item.notes || ""
+            notes: String(exObj.notes || item.notes || "")
           });
         });
       } else {
@@ -629,13 +675,22 @@ import {
           docId: d.id,
           canDelete: isClinician,
           patientName: resolvedName,
-          title: item.exercise || item.exerciseName || item.title || item.name || "Prescribed Exercise",
-          side: item.side || "Right",
+          title: String(item.exercise || item.exerciseName || item.title || item.name || "Prescribed Exercise"),
+          side: String(item.side || "Right"),
           reps: item.reps || 10,
           sets: item.sets || 3,
-          notes: item.notes || ""
+          notes: String(item.notes || "")
         });
       }
+    });
+
+    // FIX: newest first for clinicians is unreliable without createdAt; keep a stable order by creation time when present
+    // (Firestore snapshot order is by doc id, which is random)
+    var created = {};
+    latestSnapshotDocs.forEach(function (d) { created[d.id] = (d.data() || {}).createdAt || ""; });
+    cards.sort(function (a, b) {
+      var ca = created[a.docId] || "", cb = created[b.docId] || "";
+      return ca < cb ? -1 : ca > cb ? 1 : 0;
     });
 
     if (isClinician) {
@@ -661,20 +716,19 @@ import {
 
         document.getElementById("ptRingCircle").style.strokeDashoffset = String(offset);
         document.getElementById("ptRingPct").textContent = pct + "%";
-        document.getElementById("ptRingCount").textContent = "(" + completedCount + " of " + cards.length + " Done)";
+        document.getElementById("ptRingCount").textContent = completedCount + " of " + cards.length + " Done";
 
         var remainingCount = cards.length - completedCount;
-        var estMins = remainingCount * 4;
         document.getElementById("ptHeroEta").textContent = remainingCount > 0
-          ? "~" + estMins + " mins left"
+          ? "~" + (remainingCount * 4) + " mins left"
           : "All exercises completed today!";
 
         nextExercisePayload = cards.find(function (c) {
           return !doneToday.has(c.title.trim().toLowerCase());
         }) || cards[0];
 
-        var startNextBtn = document.getElementById("ptStartNextBtn");
-        startNextBtn.textContent = remainingCount > 0 ? "▶ Start Next Exercise" : "↻ Repeat First Exercise";
+        document.getElementById("ptStartNextBtn").textContent =
+          remainingCount > 0 ? "▶ Start Next Exercise" : "↻ Repeat First Exercise";
       } else {
         heroBox.style.display = "none";
         nextExercisePayload = null;
@@ -693,7 +747,6 @@ import {
     var foundFirstUnfinished = false;
 
     listEl.innerHTML = cards.map(function (c, idx) {
-      var safeExAttr = c.title.replace(/"/g, "&quot;");
       var isDone = !isClinician && doneToday.has(c.title.trim().toLowerCase());
       var isNext = false;
 
@@ -704,7 +757,7 @@ import {
 
       var rowStateClass = isClinician ? "is-next" : (isDone ? "is-done" : (isNext ? "is-next" : "is-upcoming"));
       var statusPillHtml = isClinician
-        ? '<span class="pt-status-pill next">' + c.side + ' Side</span>'
+        ? '<span class="pt-status-pill next">' + esc(c.side) + ' Side</span>'
         : isDone
           ? '<span class="pt-status-pill done">✓ Done</span>'
           : isNext
@@ -725,12 +778,13 @@ import {
               statusPillHtml +
               (isDone ? '<span style="color:#34d399;font-weight:800">✓</span>' : '') +
             '</div>' +
-            '<div class="pt-step-title">' + c.title + '</div>' +
-            '<div class="pt-step-meta">' + c.sets + ' Sets &times; ' + c.reps + ' Reps &bull; ' + c.side + ' Side' + (isClinician && !selectedPatientId ? ' &bull; <b>' + c.patientName + '</b>' : '') + '</div>' +
-            (c.notes ? '<div class="pt-step-note">' + c.notes + '</div>' : '') +
+            '<div class="pt-step-title">' + esc(c.title) + '</div>' +
+            '<div class="pt-step-meta">' + esc(c.sets) + ' Sets &times; ' + esc(c.reps) + ' Reps &bull; ' + esc(c.side) + ' Side' +
+              (isClinician && !selectedPatientId ? ' &bull; <b>' + esc(c.patientName) + '</b>' : '') + '</div>' +
+            (c.notes ? '<div class="pt-step-note">' + esc(c.notes) + '</div>' : '') +
             '<div class="pt-step-actions">' +
-              '<button type="button" class="' + btnClass + '" data-ex="' + safeExAttr + '" data-side="' + c.side + '" data-reps="' + c.reps + '">' + btnLabel + '</button>' +
-              (c.canDelete ? '<button type="button" class="danger pt-del-rx-btn" data-id="' + c.docId + '" style="width:auto;padding:0 12px">Remove</button>' : '') +
+              '<button type="button" class="' + btnClass + '" data-ex="' + esc(c.title) + '" data-side="' + esc(c.side) + '" data-reps="' + esc(c.reps) + '">' + btnLabel + '</button>' +
+              (c.canDelete ? '<button type="button" class="danger pt-del-rx-btn" data-id="' + esc(c.docId) + '" style="width:auto;padding:0 12px">Remove</button>' : '') +
             '</div>' +
           '</div>' +
         '</div>'
@@ -747,12 +801,17 @@ import {
   });
 
   document.getElementById("ptCopyUidBtn").addEventListener("click", function () {
+    var btn = this;
     var code = document.getElementById("ptMyUid").textContent;
     if (navigator.clipboard && code) {
-      navigator.clipboard.writeText(code);
-      this.textContent = "Copied!";
-      var btn = this;
-      setTimeout(function () { btn.textContent = "Copy ID"; }, 1800);
+      navigator.clipboard.writeText(code).then(function () {
+        btn.textContent = "Copied!";
+        setTimeout(function () { btn.textContent = "Copy ID"; }, 1800);
+      }).catch(function () {
+        window.prompt("Copy your Patient ID:", code); // fallback if clipboard is blocked
+      });
+    } else if (code) {
+      window.prompt("Copy your Patient ID:", code);
     }
   });
 
@@ -770,7 +829,11 @@ import {
     if (delBtn) {
       var docId = delBtn.getAttribute("data-id");
       if (docId && confirm("Remove this prescribed exercise?")) {
-        await deleteDoc(doc(db, "programs", docId)).catch(function () {});
+        try {
+          await deleteDoc(doc(db, "programs", docId));
+        } catch (err) {
+          alert("Could not remove exercise: " + err.message); // FIX: no more silent failure
+        }
       }
     }
   });
@@ -778,7 +841,7 @@ import {
   document.getElementById("ptRxAssignBtn").addEventListener("click", async function () {
     if (!auth.currentUser) return;
     var pUid = (ptPatientSel.value || "").trim();
-    var pName = patientNameMap[pUid] || "Patient";
+    var pName = patientNameMap[pUid] || "";
     var exName = rxExSel.value;
     var side = document.getElementById("ptRxSide").value;
     var sets = parseInt(document.getElementById("ptRxSets").value, 10) || 3;
@@ -791,13 +854,20 @@ import {
       msg.style.color = "var(--red)";
       return;
     }
+    if (!exName) {
+      msg.textContent = "Please choose an exercise.";
+      msg.style.color = "var(--red)";
+      return;
+    }
+    sets = Math.min(Math.max(sets, 1), 10);
+    reps = Math.min(Math.max(reps, 1), 50);
 
     try {
       await setDoc(doc(db, "programs", uid()), {
         patientId: pUid,
         patientUid: pUid,
         userId: pUid,
-        patientName: pName,
+        patientName: isPlaceholderName(pName) ? "" : pName, // FIX: never store the fake "Patient" name
         physioId: auth.currentUser.uid,
         exercise: exName,
         side: side,
@@ -806,7 +876,7 @@ import {
         notes: notes,
         createdAt: new Date().toISOString()
       });
-      msg.textContent = "Assigned \"" + exName + "\" to " + pName + "!";
+      msg.textContent = "Assigned \"" + exName + "\" to " + (pName || "patient") + "!";
       msg.style.color = "var(--teal)";
       document.getElementById("ptRxNotes").value = "";
     } catch (err) {
@@ -826,8 +896,9 @@ import {
       try {
         var snap = await getDoc(rolePaths[i]);
         if (snap.exists()) {
-          var r = (snap.data().role || snap.data().userType || "").toLowerCase();
-          if (r === "physio" || r === "physiotherapist" || r === "clinician" || r === "doctor") return true;
+          var d = snap.data() || {};
+          var r = String(d.role || d.userType || "").toLowerCase();
+          if (PHYSIO_ROLES.indexOf(r) !== -1) return true;
         }
       } catch (e) {}
     }
@@ -835,6 +906,7 @@ import {
   }
 
   onAuthStateChanged(auth, async function (user) {
+    var myAuth = ++authToken;
     var headingEl = document.getElementById("ptProgHeading");
     var subEl = document.getElementById("ptProgSub");
     var shareDetails = document.getElementById("ptShareDetails");
@@ -843,6 +915,7 @@ import {
 
     if (unsubPrograms) { unsubPrograms(); unsubPrograms = null; }
     currentUserObj = user;
+    latestSnapshotDocs = [];
 
     if (!user) {
       isClinician = false;
@@ -857,9 +930,11 @@ import {
       return;
     }
 
-    isClinician = await checkIsPhysio(user);
+    var clinician = await checkIsPhysio(user);
+    if (myAuth !== authToken) return; // user changed while we were checking the role
+    isClinician = clinician;
 
-    // Automatically register signed-in patient's real Google/Profile name in `patient_directory`
+    // Register the signed-in patient's real name in `patient_directory`
     if (!isClinician) {
       var selfName = (user.displayName || "").trim();
       if (!selfName && user.email) {
@@ -887,11 +962,19 @@ import {
 
     if (isClinician) {
       await loadPatientMenu(user.uid);
+      if (myAuth !== authToken) return;
     }
 
-    unsubPrograms = onSnapshot(collection(db, "programs"), function (snap) {
+    // FIX: query only the documents this user may read (patients: their own; physios: their own prescriptions).
+    // Listening to the whole "programs" collection fails with permission-denied under normal security rules,
+    // and the old code had no error handler, so the list just stayed empty.
+    var field = isClinician ? "physioId" : "patientId";
+    var q = query(collection(db, "programs"), where(field, "==", user.uid));
+    unsubPrograms = onSnapshot(q, function (snap) {
       latestSnapshotDocs = snap.docs;
       renderProgramCards();
+    }, function (err) {
+      listEl.innerHTML = '<p class="small" style="color:var(--red)">Could not load exercises: ' + esc(err.message) + '</p>';
     });
   });
 })();
