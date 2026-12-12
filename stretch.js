@@ -1,4 +1,4 @@
-// stretch.js - Guided Clinical Stretching & Live Hold-Timer Module
+// stretch.js - Guided Clinical Stretching, Program Handoff & Cloud Session Sync
 (function () {
   var HISTORY_KEY = "physiotrack:sessions";
 
@@ -63,7 +63,8 @@
 
   var css = document.createElement("style");
   css.textContent =
-    ".pt-stretch-card{margin-top:14px;border-left:4px solid #38bdf8}" +
+    ".pt-stretch-card{margin-top:14px;border-left:4px solid #38bdf8;transition:box-shadow .3s}" +
+    ".pt-stretch-card.pt-highlight{box-shadow:0 0 22px rgba(56,189,248,.35)}" +
     ".pt-stretch-head{display:flex;justify-content:space-between;align-items:center;gap:8px}" +
     ".pt-stretch-head h3{margin:0;font-size:1.02rem;color:#38bdf8}" +
     ".pt-stretch-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0}" +
@@ -183,11 +184,19 @@
     startBtn.textContent = "▶ Start Hold";
   }
 
-  function syncStretchInfo() {
+  function syncStretchInfo(customHoldSec) {
     stopTimer();
     var item = STRETCHES[Number(stretchSel.value) || 0];
-    secSel.value = String(item.targetHoldSec);
-    totalSeconds = item.targetHoldSec;
+    var targetSec = customHoldSec || item.targetHoldSec;
+    var hasSecOpt = Array.from(secSel.options).some(function (o) { return Number(o.value) === Number(targetSec); });
+    if (!hasSecOpt) {
+      var opt = document.createElement("option");
+      opt.value = String(targetSec);
+      opt.textContent = targetSec + " sec";
+      secSel.appendChild(opt);
+    }
+    secSel.value = String(targetSec);
+    totalSeconds = Number(targetSec);
     remainingSeconds = totalSeconds;
     cueBox.innerHTML =
       '<div><b>How to perform:</b> ' + item.cue + '</div>' +
@@ -196,7 +205,34 @@
     updateDisplay();
   }
 
-  stretchSel.addEventListener("change", syncStretchInfo);
+  // Expose public API so `programs.js` can load any prescribed stretch directly
+  window.PT_stretch = {
+    list: STRETCHES.map(function (s) { return s.name; }),
+    loadStretch: function (stretchName, sideLabel, holdSec) {
+      var clean = String(stretchName || "").replace(/\s*\(Stretch\)\s*$/i, "").trim().toLowerCase();
+      var idx = STRETCHES.findIndex(function (s) {
+        return s.name.toLowerCase() === clean || s.name.toLowerCase().indexOf(clean) !== -1;
+      });
+      if (idx === -1) return false;
+
+      stretchSel.value = String(idx);
+      if (sideLabel) {
+        var sLow = String(sideLabel).toLowerCase();
+        sideSel.value = sLow.indexOf("left") !== -1 ? "Left" : (sLow.indexOf("both") !== -1 ? "Both" : "Right");
+      }
+      var parsedHold = parseInt(holdSec, 10);
+      syncStretchInfo(parsedHold >= 10 ? parsedHold : null);
+
+      setTimeout(function () {
+        card.scrollIntoView({ behavior: "smooth", block: "center" });
+        card.classList.add("pt-highlight");
+        setTimeout(function () { card.classList.remove("pt-highlight"); }, 1800);
+      }, 150);
+      return true;
+    }
+  };
+
+  stretchSel.addEventListener("change", function () { syncStretchInfo(); });
   secSel.addEventListener("change", function () {
     stopTimer();
     totalSeconds = parseInt(secSel.value, 10) || 20;
@@ -251,6 +287,7 @@
     var item = STRETCHES[Number(stretchSel.value) || 0];
     var setsToSave = Math.max(1, completedSets);
     var entry = {
+      id: "str_" + Date.now(),
       date: new Date().toLocaleDateString(),
       time: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
       exercise: item.name + " (Stretch)",
