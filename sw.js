@@ -3,8 +3,6 @@ const APP_ASSETS = [
   "./",
   "./index.html",
   "./manifest.json",
-  "./apple-health-theme.js"
-  "./theme-polish.js"
   "./report-export.js"
   "./checkin.js"
   "./patient-activity.js"
