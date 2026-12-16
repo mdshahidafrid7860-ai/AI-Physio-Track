@@ -165,3 +165,21 @@
 
   setInterval(updateReadout, 120);
 })();
+  setInterval(updateReadout, 120);
+
+  // Step 3: Attach regional ROM & symmetry data when a session is saved
+  window.addEventListener("physiotrack:saved", function () {
+    try {
+      var st = window.PT_regionalState;
+      if (!st || st.peakRom === null || st.peakRom === undefined) return;
+      var list = JSON.parse(localStorage.getItem("physiotrack:sessions") || "[]");
+      if (!list.length || list[0].regionalMotion) return;
+      list[0].regionalMotion = {
+        region: st.region,
+        peakRom: st.peakRom,
+        symmetryDiff: st.symmetryDiff
+      };
+      localStorage.setItem("physiotrack:sessions", JSON.stringify(list));
+    } catch (e) {}
+  });
+})();
