@@ -1,10 +1,13 @@
-// regional-motion.js - Step-by-step Regional Movement & ROM Tracker
+// regional-motion.js - Regional Body-Part Motion, Peak ROM, Symmetry & Session Persistence
 (function () {
+  var HISTORY_KEY = "physiotrack:sessions";
+
   var css = document.createElement("style");
   css.textContent =
     ".pt-rm-card{margin-top:12px}" +
+    ".pt-rm-top{display:flex;justify-content:space-between;align-items:center;gap:8px}" +
     ".pt-rm-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:10px 0}" +
-    ".pt-rm-row select{flex:1;min-width:190px;min-height:40px;padding:0 10px;border-radius:10px;border:1px solid var(--line);background:var(--navy);color:var(--text)}" +
+    ".pt-rm-row select{flex:1;min-width:190px;min-height:42px;padding:0 10px;border-radius:10px;border:1px solid var(--line);background:var(--navy);color:var(--text)}" +
     ".pt-rm-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:8px}" +
     ".pt-rm-box{background:var(--navy);border:1px solid var(--line);border-radius:12px;padding:10px;text-align:center}" +
     ".pt-rm-box b{display:block;font-size:1.1rem;color:var(--teal);font-variant-numeric:tabular-nums}" +
@@ -15,7 +18,7 @@
   var card = document.createElement("div");
   card.className = "card pt-rm-card";
   card.innerHTML =
-    '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px">' +
+    '<div class="pt-rm-top">' +
       '<div>' +
         '<h3 style="margin:0;font-size:1rem;color:var(--teal)">Regional Body-Part Motion</h3>' +
         '<p class="small" style="margin:2px 0 0">Live angle, peak ROM &amp; left/right symmetry by body region</p>' +
@@ -40,7 +43,7 @@
     '<p class="small" id="ptRmCue" style="margin-top:8px">Waiting for pose landmarks...</p>';
 
   function mountCard() {
-    var target = document.getElementById("exSec") || document.querySelector(".wrap");
+    var target = document.getElementById("exSec") || document.querySelector("#exerciseTab, .wrap");
     if (target && !target.contains(card)) {
       target.appendChild(card);
       return true;
@@ -76,28 +79,62 @@
   }
 
   var peakByRegion = {};
-  window.PT_regionalState = { region: "shoulder", peakRom: null, symmetryDiff: null };
+  window.PT_regionalState = {
+    region: "shoulder",
+    currentAngle: null,
+    peakRom: null,
+    symmetryDiff: null
+  };
 
-  card.querySelector("#ptRmRegion").addEventListener("change", function () {
-    window.PT_regionalState.region = this.value;
-    card.querySelector("#ptRmPeak").textContent =
-      peakByRegion[this.value] !== undefined && peakByRegion[this.value] !== null
-        ? (peakByRegion[this.value] + "°")
-        : "—";
+  var regionSelect = card.querySelector("#ptRmRegion");
+  var resetBtn = card.querySelector("#ptRmResetBtn");
+  var curEl = card.querySelector("#ptRmCur");
+  var peakEl = card.querySelector("#ptRmPeak");
+  var symEl = card.querySelector("#ptRmSym");
+  var cueEl = card.querySelector("#ptRmCue");
+
+  regionSelect.addEventListener("change", function () {
+    var reg = this.value;
+    var savedPeak = peakByRegion[reg];
+    window.PT_regionalState = {
+      region: reg,
+      currentAngle: null,
+      peakRom: (savedPeak === null || savedPeak === undefined) ? null : savedPeak,
+      symmetryDiff: null
+    };
+    curEl.textContent = "—";
+    symEl.textContent = "—";
+    peakEl.textContent = (savedPeak === null || savedPeak === undefined) ? "—" : (savedPeak + "°");
   });
 
-  card.querySelector("#ptRmResetBtn").addEventListener("click", function () {
-    var reg = card.querySelector("#ptRmRegion").value;
+  resetBtn.addEventListener("click", function () {
+    var reg = regionSelect.value;
     peakByRegion[reg] = null;
     window.PT_regionalState.peakRom = null;
-    card.querySelector("#ptRmPeak").textContent = "—";
+    peakEl.textContent = "—";
   });
 
-  function updateReadout() {
-    var lm = window.latestPoseLandmarks;
-    if (!Array.isArray(lm) || lm.length < 29) return;
+  function getLandmarks() {
+    var candidates = [
+      window.latestPoseLandmarks,
+      window.poseLandmarks,
+      window.ptLandmarks,
+      window.lastLandmarks
+    ];
+    for (var i = 0; i < candidates.length; i++) {
+      if (Array.isArray(candidates[i]) && candidates[i].length >= 29) {
+        return candidates[i];
+      }
+    }
+    return null;
+  }
 
-    var reg = card.querySelector("#ptRmRegion").value;
+  function updateReadout() {
+    mountCard();
+    var lm = getLandmarks();
+    if (!lm) return;
+
+    var reg = regionSelect.value;
     var curVal = null;
     var symDiff = null;
     var cueText = "";
@@ -156,30 +193,28 @@
         symmetryDiff: symDiff
       };
 
-      card.querySelector("#ptRmCur").textContent = curVal + "°";
-      card.querySelector("#ptRmPeak").textContent = nextPeak + "°";
-      card.querySelector("#ptRmSym").textContent = symDiff !== null ? (symDiff + "°") : "—";
-      card.querySelector("#ptRmCue").textContent = cueText;
+      curEl.textContent = curVal + "°";
+      peakEl.textContent = nextPeak + "°";
+      symEl.textContent = symDiff !== null ? (symDiff + "°") : "—";
+      cueEl.textContent = cueText;
     }
   }
 
   setInterval(updateReadout, 120);
-})();
-  setInterval(updateReadout, 120);
 
-  // Step 3: Attach regional ROM & symmetry data when a session is saved
+  // Attach regional ROM & symmetry data when a workout session is saved
   window.addEventListener("physiotrack:saved", function () {
     try {
       var st = window.PT_regionalState;
       if (!st || st.peakRom === null || st.peakRom === undefined) return;
-      var list = JSON.parse(localStorage.getItem("physiotrack:sessions") || "[]");
+      var list = JSON.parse(localStorage.getItem(HISTORY_KEY) || "[]");
       if (!list.length || list[0].regionalMotion) return;
       list[0].regionalMotion = {
         region: st.region,
         peakRom: st.peakRom,
         symmetryDiff: st.symmetryDiff
       };
-      localStorage.setItem("physiotrack:sessions", JSON.stringify(list));
+      localStorage.setItem(HISTORY_KEY, JSON.stringify(list));
     } catch (e) {}
   });
 })();
