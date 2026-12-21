@@ -1,389 +1,310 @@
-// regional-motion.js - Enhanced Regional Body-Part ROM, L/R Symmetry, Target Progress & Session Persistence
+// regional-exercise.js - Enhanced Regional Exercise Engine (Planes, Visibility Gate, Compensation & Sync)
 (function () {
   var HISTORY_KEY = "physiotrack:sessions";
+  var MIN_VISIBILITY = 0.55;
 
-  var REGION_CONFIG = {
+  var REGIONS = {
     shoulder: {
-      label: "Shoulder Elevation",
-      targetDeg: 150,
-      higherIsMore: true,
-      cue: "Raise arm smoothly; watch for trunk lean or shoulder hiking."
+      label: "Shoulder",
+      modes: [
+        { id: "abduction", name: "Abduction (Side Raise)", targetDeg: 150, higherIsBetter: true },
+        { id: "flexion", name: "Flexion (Front Raise)", targetDeg: 160, higherIsBetter: true }
+      ]
     },
     elbow: {
-      label: "Elbow Flexion",
-      targetDeg: 45,
-      higherIsMore: false,
-      cue: "Bend forearm toward shoulder smoothly; lower angle indicates deeper flexion."
+      label: "Elbow",
+      modes: [
+        { id: "flexion", name: "Flexion / Curl", targetDeg: 45, higherIsBetter: false },
+        { id: "extension", name: "Extension Control", targetDeg: 170, higherIsBetter: true }
+      ]
     },
     hip: {
-      label: "Hip Abduction / Leg Lift",
-      targetDeg: 40,
-      higherIsMore: true,
-      cue: "Lift leg steadily while keeping pelvis level and torso upright."
+      label: "Hip",
+      modes: [
+        { id: "abduction", name: "Abduction / Leg Lift", targetDeg: 40, higherIsBetter: true },
+        { id: "flexion", name: "Hip Flexion / March", targetDeg: 85, higherIsBetter: true }
+      ]
     },
     knee: {
-      label: "Knee Flexion",
-      targetDeg: 90,
-      higherIsMore: false,
-      cue: "Bend knee with control; lower angle indicates deeper knee flexion."
+      label: "Knee",
+      modes: [
+        { id: "flexion", name: "Knee Flexion", targetDeg: 90, higherIsBetter: false },
+        { id: "tracking", name: "Frontal Alignment", targetDeg: 100, higherIsBetter: true }
+      ]
     },
     trunk: {
-      label: "Trunk / Spine Tilt",
-      targetDeg: 35,
-      higherIsMore: true,
-      cue: "Tilt trunk from vertical with steady control; watch shoulder levelness."
+      label: "Trunk & Spine",
+      modes: [
+        { id: "lateral", name: "Lateral Side-Bend", targetDeg: 30, higherIsBetter: true },
+        { id: "forward", name: "Forward Hinge", targetDeg: 45, higherIsBetter: true }
+      ]
     },
     neck: {
-      label: "Head & Neck Tilt",
-      targetDeg: 30,
-      higherIsMore: true,
-      cue: "Move head/neck gently from vertical without straining or shrugging."
+      label: "Cervical / Neck",
+      modes: [
+        { id: "tilt", name: "Lateral Ear Tilt", targetDeg: 35, higherIsBetter: true },
+        { id: "shift", name: "Forward Head Offset", targetDeg: 20, higherIsBetter: false }
+      ]
     }
   };
 
   var css = document.createElement("style");
   css.textContent =
-    ".pt-rm-card{margin-top:12px}" +
-    ".pt-rm-top{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}" +
-    ".pt-rm-pill{font-size:.72rem;font-weight:700;padding:3px 9px;border-radius:999px;background:rgba(45,212,191,.15);color:var(--teal)}" +
-    ".pt-rm-pill.warn{background:rgba(255,149,0,.18);color:var(--amber)}" +
-    ".pt-rm-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:10px 0}" +
-    ".pt-rm-row select,.pt-rm-row input{min-height:40px;padding:0 10px;border-radius:10px;border:1px solid var(--line);background:var(--navy);color:var(--text)}" +
-    ".pt-rm-row select{flex:1;min-width:180px}" +
-    ".pt-rm-row input[type='number']{width:88px;text-align:center;font-variant-numeric:tabular-nums}" +
-    ".pt-rm-lr{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}" +
-    ".pt-rm-lr-box{background:var(--navy);border:1px solid var(--line);border-radius:10px;padding:8px 10px;display:flex;justify-content:space-between;align-items:center;font-size:.84rem}" +
-    ".pt-rm-lr-box b{color:var(--text);font-variant-numeric:tabular-nums}" +
-    ".pt-rm-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:8px}" +
-    ".pt-rm-box{background:var(--navy);border:1px solid var(--line);border-radius:12px;padding:10px;text-align:center}" +
-    ".pt-rm-box b{display:block;font-size:1.1rem;color:var(--teal);font-variant-numeric:tabular-nums}" +
-    ".pt-rm-box span{font-size:.72rem;color:var(--muted)}" +
-    ".pt-rm-prog-wrap{height:7px;background:var(--navy);border:1px solid var(--line);border-radius:999px;overflow:hidden;margin-top:10px}" +
-    ".pt-rm-prog-bar{height:100%;width:0%;background:var(--teal);transition:width .18s ease}" +
-    ".pt-rm-trials{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}" +
-    ".pt-rm-trial{font-size:.72rem;padding:2px 8px;border-radius:999px;background:var(--navy);border:1px solid var(--line);color:var(--muted)}" +
-    ".pt-rm-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}" +
-    ".pt-rm-actions button{min-height:36px;padding:0 12px;font-size:.8rem}" +
-    "@media(max-width:480px){.pt-rm-grid,.pt-rm-lr{grid-template-columns:1fr}}";
+    ".pt-re-card{margin-top:12px;border:1px solid var(--line);background:var(--panel);border-radius:14px;padding:14px}" +
+    ".pt-re-head{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}" +
+    ".pt-re-tag{font-size:.72rem;font-weight:700;padding:3px 9px;border-radius:999px;background:rgba(45,212,191,.15);color:var(--teal)}" +
+    ".pt-re-tag.warn{background:rgba(255,149,0,.18);color:var(--amber)}" +
+    ".pt-re-grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}" +
+    ".pt-re-card select{width:100%;min-height:40px;border-radius:10px;border:1px solid var(--line);background:var(--navy);color:var(--text);padding:0 10px}" +
+    ".pt-re-metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:10px}" +
+    ".pt-re-box{background:var(--navy);border:1px solid var(--line);border-radius:11px;padding:9px;text-align:center}" +
+    ".pt-re-box b{display:block;font-size:1.05rem;color:var(--teal);font-variant-numeric:tabular-nums}" +
+    ".pt-re-box span{font-size:.7rem;color:var(--muted)}" +
+    ".pt-re-bar-wrap{height:7px;background:var(--navy);border:1px solid var(--line);border-radius:999px;overflow:hidden;margin-top:10px}" +
+    ".pt-re-bar{height:100%;width:0%;background:var(--teal);transition:width .16s ease}" +
+    ".pt-re-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}" +
+    ".pt-re-actions button{min-height:36px;padding:0 12px;font-size:.8rem}" +
+    "@media(max-width:560px){.pt-re-metrics{grid-template-columns:repeat(2,1fr)}.pt-re-grid2{grid-template-columns:1fr}}";
   document.head.appendChild(css);
 
   var card = document.createElement("div");
-  card.className = "card pt-rm-card";
+  card.className = "pt-re-card";
+  card.id = "ptRegionalExerciseCard";
   card.innerHTML =
-    '<div class="pt-rm-top">' +
+    '<div class="pt-re-head">' +
       '<div>' +
-        '<h3 style="margin:0;font-size:1rem;color:var(--teal)">Regional Body-Part Motion</h3>' +
-        '<p class="small" style="margin:2px 0 0">Live ROM, left/right symmetry, target progress &amp; trial peaks</p>' +
+        '<h3 style="margin:0;font-size:1rem;color:var(--teal)">Regional Exercise Precision</h3>' +
+        '<p class="small" style="margin:2px 0 0">Plane-aware ROM, visibility gate &amp; compensation alerts</p>' +
       '</div>' +
-      '<span class="pt-rm-pill" id="ptRmStatus">Tracking Ready</span>' +
+      '<span class="pt-re-tag" id="ptReBadge">Ready</span>' +
     '</div>' +
-
-    '<div class="pt-rm-row">' +
-      '<label for="ptRmRegion" class="small" style="margin:0">Region:</label>' +
-      '<select id="ptRmRegion">' +
-        '<option value="shoulder">Shoulder Elevation</option>' +
-        '<option value="elbow">Elbow Flexion</option>' +
-        '<option value="hip">Hip Abduction / Lift</option>' +
-        '<option value="knee">Knee Flexion</option>' +
-        '<option value="trunk">Trunk / Spine Tilt</option>' +
-        '<option value="neck">Head &amp; Neck Tilt</option>' +
+    '<div class="pt-re-grid2">' +
+      '<select id="ptReRegion">' +
+        Object.keys(REGIONS).map(function (k) {
+          return '<option value="' + k + '">' + REGIONS[k].label + '</option>';
+        }).join("") +
       '</select>' +
-      '<label for="ptRmTarget" class="small" style="margin:0">Target (°):</label>' +
-      '<input id="ptRmTarget" type="number" min="5" max="180" value="150" />' +
+      '<select id="ptReMode"></select>' +
     '</div>' +
-
-    '<div class="pt-rm-lr">' +
-      '<div class="pt-rm-lr-box"><span>Left Side</span><b id="ptRmLeft">—</b></div>' +
-      '<div class="pt-rm-lr-box"><span>Right Side</span><b id="ptRmRight">—</b></div>' +
+    '<div class="pt-re-metrics">' +
+      '<div class="pt-re-box"><b id="ptReLeft">—</b><span>Left</span></div>' +
+      '<div class="pt-re-box"><b id="ptReRight">—</b><span>Right</span></div>' +
+      '<div class="pt-re-box"><b id="ptRePeak">—</b><span>Peak ROM</span></div>' +
+      '<div class="pt-re-box"><b id="ptReSym">—</b><span>L/R Diff</span></div>' +
     '</div>' +
-
-    '<div class="pt-rm-grid">' +
-      '<div class="pt-rm-box"><b id="ptRmCur">—</b><span>Current ROM</span></div>' +
-      '<div class="pt-rm-box"><b id="ptRmPeak">—</b><span>Peak ROM</span></div>' +
-      '<div class="pt-rm-box"><b id="ptRmSym">—</b><span>L / R Symmetry Diff</span></div>' +
-    '</div>' +
-
-    '<div class="pt-rm-prog-wrap"><div class="pt-rm-prog-bar" id="ptRmProgBar"></div></div>' +
-    '<div class="pt-rm-trials" id="ptRmTrials"></div>' +
-    '<p class="small" id="ptRmCue" style="margin-top:8px">' + REGION_CONFIG.shoulder.cue + '</p>' +
-
-    '<div class="pt-rm-actions">' +
-      '<button type="button" id="ptRmRecordTrialBtn">Record Trial Peak</button>' +
-      '<button type="button" id="ptRmResetBtn">Reset Peak</button>' +
+    '<div class="pt-re-bar-wrap"><div class="pt-re-bar" id="ptReBar"></div></div>' +
+    '<p class="small" id="ptReAlert" style="margin-top:8px">Align full region in frame to begin.</p>' +
+    '<div class="pt-re-actions">' +
+      '<button type="button" id="ptReTrialBtn">Log Trial</button>' +
+      '<button type="button" id="ptReResetBtn">Reset</button>' +
+      '<button type="button" class="main" id="ptReSaveBtn">Save Regional Exercise</button>' +
     '</div>';
 
-  function mountCard() {
-    var target = document.getElementById("exSec") || document.querySelector("#exerciseTab, .wrap");
+  function mount() {
+    var regPanel = document.getElementById("ptRegPanel");
+    var target = (regPanel && regPanel.offsetParent !== null)
+      ? regPanel
+      : (document.getElementById("exSec") || document.querySelector("#exerciseTab, .wrap"));
     if (target && !target.contains(card)) {
       target.appendChild(card);
-      return true;
     }
-    return false;
   }
 
-  if (!mountCard()) {
-    var obs = new MutationObserver(function () {
-      if (mountCard()) obs.disconnect();
-    });
-    obs.observe(document.body, { childList: true, subtree: true });
+  var regSel = card.querySelector("#ptReRegion");
+  var modeSel = card.querySelector("#ptReMode");
+  var badgeEl = card.querySelector("#ptReBadge");
+  var leftEl = card.querySelector("#ptReLeft");
+  var rightEl = card.querySelector("#ptReRight");
+  var peakEl = card.querySelector("#ptRePeak");
+  var symEl = card.querySelector("#ptReSym");
+  var barEl = card.querySelector("#ptReBar");
+  var alertEl = card.querySelector("#ptReAlert");
+
+  var peakStore = {};
+  var trialStore = {};
+
+  function keyFor() {
+    return regSel.value + ":" + modeSel.value;
   }
 
-  function angle3Pts(a, b, c) {
-    if (!a || !b || !c) return null;
-    var abx = a.x - b.x, aby = a.y - b.y;
-    var cbx = c.x - b.x, cby = c.y - b.y;
-    var dot = abx * cbx + aby * cby;
-    var magA = Math.hypot(abx, aby);
-    var magC = Math.hypot(cbx, cby);
-    if (!magA || !magC) return null;
-    return Math.round((Math.acos(Math.max(-1, Math.min(1, dot / (magA * magC)))) * 180) / Math.PI);
-  }
-
-  function tiltFromVerticalDeg(fromPt, toPt) {
-    if (!fromPt || !toPt) return null;
-    var dx = toPt.x - fromPt.x;
-    var dy = fromPt.y - toPt.y;
-    if (Math.hypot(dx, dy) < 0.001) return 0;
-    return Math.round((Math.atan2(Math.abs(dx), Math.max(0.0001, Math.abs(dy))) * 180) / Math.PI);
-  }
-
-  var stateByRegion = {};
-  var regionSel = card.querySelector("#ptRmRegion");
-  var targetInput = card.querySelector("#ptRmTarget");
-  var leftEl = card.querySelector("#ptRmLeft");
-  var rightEl = card.querySelector("#ptRmRight");
-  var curEl = card.querySelector("#ptRmCur");
-  var peakEl = card.querySelector("#ptRmPeak");
-  var symEl = card.querySelector("#ptRmSym");
-  var progBar = card.querySelector("#ptRmProgBar");
-  var trialsEl = card.querySelector("#ptRmTrials");
-  var cueEl = card.querySelector("#ptRmCue");
-  var statusEl = card.querySelector("#ptRmStatus");
-
-  window.PT_regionalState = {
-    region: "shoulder",
-    currentAngle: null,
-    peakRom: null,
-    symmetryDiff: null,
-    trials: []
-  };
-
-  function getRegionBucket(reg) {
-    if (!stateByRegion[reg]) {
-      stateByRegion[reg] = { peak: null, trials: [] };
-    }
-    return stateByRegion[reg];
-  }
-
-  function renderTrials(reg) {
-    var b = getRegionBucket(reg);
-    if (!b.trials.length) {
-      trialsEl.innerHTML = "";
-      return;
-    }
-    trialsEl.innerHTML = b.trials.map(function (val, idx) {
-      return '<span class="pt-rm-trial">Trial ' + (idx + 1) + ': ' + val + '°</span>';
+  function populateModes() {
+    var cfg = REGIONS[regSel.value] || REGIONS.shoulder;
+    modeSel.innerHTML = cfg.modes.map(function (m) {
+      return '<option value="' + m.id + '">' + m.name + '</option>';
     }).join("");
+    syncReadout();
   }
 
-  function syncRegionUI() {
-    var reg = regionSel.value;
-    var cfg = REGION_CONFIG[reg] || REGION_CONFIG.shoulder;
-    var b = getRegionBucket(reg);
-    targetInput.value = String(cfg.targetDeg);
-    leftEl.textContent = "—";
-    rightEl.textContent = "—";
-    curEl.textContent = "—";
-    symEl.textContent = "—";
-    peakEl.textContent = (b.peak === null || b.peak === undefined) ? "—" : (b.peak + "°");
-    progBar.style.width = "0%";
-    cueEl.textContent = cfg.cue;
-    renderTrials(reg);
-
-    window.PT_regionalState = {
-      region: reg,
-      currentAngle: null,
-      peakRom: b.peak,
-      symmetryDiff: null,
-      trials: b.trials.slice()
-    };
+  function syncReadout() {
+    var k = keyFor();
+    var p = peakStore[k];
+    peakEl.textContent = (p === undefined || p === null) ? "—" : (p + "°");
+    barEl.style.width = "0%";
   }
 
-  regionSel.addEventListener("change", syncRegionUI);
+  regSel.addEventListener("change", populateModes);
+  modeSel.addEventListener("change", syncReadout);
 
-  card.querySelector("#ptRmRecordTrialBtn").addEventListener("click", function () {
-    var reg = regionSel.value;
-    var b = getRegionBucket(reg);
-    var val = b.peak !== null && b.peak !== undefined ? b.peak : window.PT_regionalState.currentAngle;
-    if (val === null || val === undefined) {
-      statusEl.textContent = "No angle captured yet";
-      statusEl.className = "pt-rm-pill warn";
+  card.querySelector("#ptReResetBtn").addEventListener("click", function () {
+    var k = keyFor();
+    peakStore[k] = null;
+    trialStore[k] = [];
+    syncReadout();
+    badgeEl.textContent = "Reset";
+    badgeEl.className = "pt-re-tag";
+  });
+
+  card.querySelector("#ptReTrialBtn").addEventListener("click", function () {
+    var k = keyFor();
+    var p = peakStore[k];
+    if (p === undefined || p === null) {
+      alertEl.textContent = "Capture a movement peak before logging a trial.";
       return;
     }
-    b.trials.push(val);
-    window.PT_regionalState.trials = b.trials.slice();
-    renderTrials(reg);
-    statusEl.textContent = "Trial " + b.trials.length + " logged (" + val + "°)";
-    statusEl.className = "pt-rm-pill";
+    trialStore[k] = (trialStore[k] || []).concat(p);
+    alertEl.textContent = "Logged Trial " + trialStore[k].length + " (" + p + "°) for " + REGIONS[regSel.value].label + ".";
   });
 
-  card.querySelector("#ptRmResetBtn").addEventListener("click", function () {
-    var reg = regionSel.value;
-    stateByRegion[reg] = { peak: null, trials: [] };
-    window.PT_regionalState.peakRom = null;
-    window.PT_regionalState.trials = [];
-    peakEl.textContent = "—";
-    progBar.style.width = "0%";
-    renderTrials(reg);
-    statusEl.textContent = "Peak cleared";
-    statusEl.className = "pt-rm-pill";
-  });
+  card.querySelector("#ptReSaveBtn").addEventListener("click", function () {
+    var k = keyFor();
+    var regCfg = REGIONS[regSel.value] || REGIONS.shoulder;
+    var modeCfg = regCfg.modes.find(function (m) { return m.id === modeSel.value; }) || regCfg.modes[0];
+    var peakVal = peakStore[k] != null ? peakStore[k] : 0;
+    var symNum = parseInt(symEl.textContent, 10);
 
-  function getLandmarks() {
-    var candidates = [
-      window.latestPoseLandmarks,
-      window.poseLandmarks,
-      window.ptLandmarks,
-      window.lastLandmarks
-    ];
-    for (var i = 0; i < candidates.length; i++) {
-      if (Array.isArray(candidates[i]) && candidates[i].length >= 29) {
-        return candidates[i];
-      }
-    }
-    return null;
-  }
+    var entry = {
+      exercise: regCfg.label + " — " + modeCfg.name,
+      category: "Regional Exercise",
+      reps: (trialStore[k] && trialStore[k].length ? trialStore[k].length : 1) + " trial(s)",
+      peakAngle: peakVal + "°",
+      formScore: !isNaN(symNum) ? Math.max(55, 100 - symNum) : 90,
+      regionalMotion: {
+        region: regSel.value,
+        subMode: modeCfg.id,
+        peakRom: peakVal,
+        symmetryDiff: !isNaN(symNum) ? symNum : null,
+        trials: trialStore[k] || []
+      },
+      date: new Date().toLocaleDateString(),
+      time: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+    };
 
-  function updateReadout() {
-    mountCard();
-    var lm = getLandmarks();
-    if (!lm) return;
-
-    var reg = regionSel.value;
-    var cfg = REGION_CONFIG[reg] || REGION_CONFIG.shoulder;
-    var targetDeg = Math.max(1, Number(targetInput.value) || cfg.targetDeg);
-
-    var leftVal = null;
-    var rightVal = null;
-    var curVal = null;
-    var symDiff = null;
-    var extraCue = "";
-
-    if (reg === "shoulder") {
-      leftVal = angle3Pts(lm[13], lm[11], lm[23]);
-      rightVal = angle3Pts(lm[14], lm[12], lm[24]);
-      if (leftVal !== null && rightVal !== null) {
-        curVal = Math.max(leftVal, rightVal);
-        symDiff = Math.abs(leftVal - rightVal);
-      }
-    } else if (reg === "elbow") {
-      leftVal = angle3Pts(lm[11], lm[13], lm[15]);
-      rightVal = angle3Pts(lm[12], lm[14], lm[16]);
-      if (leftVal !== null && rightVal !== null) {
-        curVal = Math.min(leftVal, rightVal);
-        symDiff = Math.abs(leftVal - rightVal);
-      }
-    } else if (reg === "hip") {
-      leftVal = angle3Pts(lm[11], lm[23], lm[25]);
-      rightVal = angle3Pts(lm[12], lm[24], lm[26]);
-      if (leftVal !== null && rightVal !== null) {
-        // Deviation from straight standing hip extension (~175°)
-        var lLift = Math.abs(175 - leftVal);
-        var rLift = Math.abs(175 - rightVal);
-        curVal = Math.max(lLift, rLift);
-        symDiff = Math.abs(lLift - rLift);
-        extraCue = " • Hip excursion L: " + lLift + "° / R: " + rLift + "°";
-      }
-    } else if (reg === "knee") {
-      leftVal = angle3Pts(lm[23], lm[25], lm[27]);
-      rightVal = angle3Pts(lm[24], lm[26], lm[28]);
-      if (leftVal !== null && rightVal !== null) {
-        curVal = Math.min(leftVal, rightVal);
-        symDiff = Math.abs(leftVal - rightVal);
-      }
-    } else if (reg === "trunk") {
-      var midHip = { x: (lm[23].x + lm[24].x) / 2, y: (lm[23].y + lm[24].y) / 2 };
-      var midSh = { x: (lm[11].x + lm[12].x) / 2, y: (lm[11].y + lm[12].y) / 2 };
-      curVal = tiltFromVerticalDeg(midHip, midSh);
-      symDiff = Math.round((Math.atan2(Math.abs(lm[11].y - lm[12].y), Math.max(0.01, Math.abs(lm[11].x - lm[12].x))) * 180) / Math.PI);
-      leftVal = curVal;
-      rightVal = curVal;
-      extraCue = " • Shoulder level diff: " + symDiff + "°";
-    } else if (reg === "neck") {
-      var midSh2 = { x: (lm[11].x + lm[12].x) / 2, y: (lm[11].y + lm[12].y) / 2 };
-      var e7 = lm[7] || lm[2];
-      var e8 = lm[8] || lm[5];
-      var midEar = { x: (e7.x + e8.x) / 2, y: (e7.y + e8.y) / 2 };
-      curVal = tiltFromVerticalDeg(midSh2, midEar);
-      symDiff = Math.round((Math.atan2(Math.abs(e7.y - e8.y), Math.max(0.01, Math.abs(e7.x - e8.x))) * 180) / Math.PI);
-      leftVal = curVal;
-      rightVal = curVal;
-      extraCue = " • Ear tilt diff: " + symDiff + "°";
-    }
-
-    if (curVal !== null) {
-      var b = getRegionBucket(reg);
-      var nextPeak = (b.peak === null || b.peak === undefined)
-        ? curVal
-        : (cfg.higherIsMore ? Math.max(b.peak, curVal) : Math.min(b.peak, curVal));
-      b.peak = nextPeak;
-
-      window.PT_regionalState = {
-        region: reg,
-        currentAngle: curVal,
-        peakRom: nextPeak,
-        symmetryDiff: symDiff,
-        trials: b.trials.slice()
-      };
-
-      leftEl.textContent = leftVal !== null ? (leftVal + "°") : "—";
-      rightEl.textContent = rightVal !== null ? (rightVal + "°") : "—";
-      curEl.textContent = curVal + "°";
-      peakEl.textContent = nextPeak + "°";
-      symEl.textContent = symDiff !== null ? (symDiff + "°") : "—";
-
-      // Progress toward target ROM
-      var pct = 0;
-      if (cfg.higherIsMore) {
-        pct = Math.max(0, Math.min(100, Math.round((nextPeak / targetDeg) * 100)));
-      } else {
-        // For flexion where lower angle = deeper bend (e.g. from 170° down to targetDeg)
-        var startDeg = 170;
-        var span = Math.max(10, startDeg - targetDeg);
-        pct = Math.max(0, Math.min(100, Math.round(((startDeg - nextPeak) / span) * 100)));
-      }
-      progBar.style.width = pct + "%";
-
-      if (symDiff !== null && symDiff >= 15) {
-        statusEl.textContent = "Asymmetry " + symDiff + "°";
-        statusEl.className = "pt-rm-pill warn";
-      } else if (pct >= 95) {
-        statusEl.textContent = "Target Reached";
-        statusEl.className = "pt-rm-pill";
-      } else {
-        statusEl.textContent = pct + "% of Target";
-        statusEl.className = "pt-rm-pill";
-      }
-
-      cueEl.textContent = cfg.cue + extraCue;
-    }
-  }
-
-  setInterval(updateReadout, 120);
-
-  window.addEventListener("physiotrack:saved", function () {
     try {
-      var st = window.PT_regionalState;
-      if (!st || st.peakRom === null || st.peakRom === undefined) return;
       var list = JSON.parse(localStorage.getItem(HISTORY_KEY) || "[]");
-      if (!list.length || list[0].regionalMotion) return;
-      list[0].regionalMotion = {
-        region: st.region,
-        peakRom: st.peakRom,
-        symmetryDiff: st.symmetryDiff,
-        trials: Array.isArray(st.trials) ? st.trials : []
-      };
+      list.unshift(entry);
       localStorage.setItem(HISTORY_KEY, JSON.stringify(list));
+      window.dispatchEvent(new CustomEvent("physiotrack:saved", { detail: entry }));
+      alertEl.textContent = "✓ Saved " + entry.exercise + " (Peak " + peakVal + "°).";
     } catch (e) {}
   });
+
+  function visible(pt) {
+    return pt && (typeof pt.visibility !== "number" || pt.visibility >= MIN_VISIBILITY);
+  }
+
+  function angle3(a, b, c) {
+    if (!visible(a) || !visible(b) || !visible(c)) return null;
+    var abx = a.x - b.x, aby = a.y - b.y;
+    var cbx = c.x - b.x, cby = c.y - b.y;
+    var m1 = Math.hypot(abx, aby), m2 = Math.hypot(cbx, cby);
+    if (!m1 || !m2) return null;
+    return Math.round((Math.acos(Math.max(-1, Math.min(1, (abx * cbx + aby * cby) / (m1 * m2)))) * 180) / Math.PI);
+  }
+
+  function tiltDeg(p1, p2) {
+    if (!visible(p1) || !visible(p2)) return null;
+    return Math.round((Math.atan2(Math.abs(p2.x - p1.x), Math.max(0.001, Math.abs(p1.y - p2.y))) * 180) / Math.PI);
+  }
+
+  function detectTrunkCompensation(lm) {
+    if (!visible(lm[11]) || !visible(lm[12]) || !visible(lm[23]) || !visible(lm[24])) return "";
+    var midHip = { x: (lm[23].x + lm[24].x) / 2, y: (lm[23].y + lm[24].y) / 2 };
+    var midSh = { x: (lm[11].x + lm[12].x) / 2, y: (lm[11].y + lm[12].y) / 2 };
+    var lean = tiltDeg(midHip, midSh);
+    if (lean !== null && lean > 18) return "Trunk lean detected (" + lean + "°)";
+    return "";
+  }
+
+  populateModes();
+
+  setInterval(function () {
+    mount();
+    var lm = window.PT_normalizedLandmarks || window.latestPoseLandmarks || window.poseLandmarks;
+    if (!Array.isArray(lm) || lm.length < 29) return;
+
+    var reg = regSel.value;
+    var mode = modeSel.value;
+    var regCfg = REGIONS[reg] || REGIONS.shoulder;
+    var modeCfg = regCfg.modes.find(function (m) { return m.id === mode; }) || regCfg.modes[0];
+
+    var lVal = null, rVal = null;
+    if (reg === "shoulder") {
+      lVal = angle3(lm[13], lm[11], lm[23]);
+      rVal = angle3(lm[14], lm[12], lm[24]);
+    } else if (reg === "elbow") {
+      lVal = angle3(lm[11], lm[13], lm[15]);
+      rVal = angle3(lm[12], lm[14], lm[16]);
+    } else if (reg === "hip") {
+      var lh = angle3(lm[11], lm[23], lm[25]);
+      var rh = angle3(lm[12], lm[24], lm[26]);
+      lVal = lh !== null ? Math.abs(175 - lh) : null;
+      rVal = rh !== null ? Math.abs(175 - rh) : null;
+    } else if (reg === "knee") {
+      lVal = angle3(lm[23], lm[25], lm[27]);
+      rVal = angle3(lm[24], lm[26], lm[28]);
+    } else if (reg === "trunk") {
+      var t = tiltDeg(
+        { x: (lm[23].x + lm[24].x) / 2, y: (lm[23].y + lm[24].y) / 2, visibility: Math.min(lm[23].visibility || 1, lm[24].visibility || 1) },
+        { x: (lm[11].x + lm[12].x) / 2, y: (lm[11].y + lm[12].y) / 2, visibility: Math.min(lm[11].visibility || 1, lm[12].visibility || 1) }
+      );
+      lVal = rVal = t;
+    } else if (reg === "neck") {
+      var eL = lm[7] || lm[2], eR = lm[8] || lm[5];
+      var n = tiltDeg(
+        { x: (lm[11].x + lm[12].x) / 2, y: (lm[11].y + lm[12].y) / 2, visibility: Math.min(lm[11].visibility || 1, lm[12].visibility || 1) },
+        { x: (eL.x + eR.x) / 2, y: (eL.y + eR.y) / 2, visibility: Math.min(eL.visibility || 1, eR.visibility || 1) }
+      );
+      lVal = rVal = n;
+    }
+
+    if (lVal === null || rVal === null) {
+      badgeEl.textContent = "Low Visibility";
+      badgeEl.className = "pt-re-tag warn";
+      return;
+    }
+
+    var activeVal = modeCfg.higherIsBetter ? Math.max(lVal, rVal) : Math.min(lVal, rVal);
+    var symDiff = Math.abs(lVal - rVal);
+    var k = keyFor();
+    var prev = peakStore[k];
+    var peak = (prev === undefined || prev === null)
+      ? activeVal
+      : (modeCfg.higherIsBetter ? Math.max(prev, activeVal) : Math.min(prev, activeVal));
+    peakStore[k] = peak;
+
+    leftEl.textContent = lVal + "°";
+    rightEl.textContent = rVal + "°";
+    peakEl.textContent = peak + "°";
+    symEl.textContent = symDiff + "°";
+
+    var pct = modeCfg.higherIsBetter
+      ? Math.max(0, Math.min(100, Math.round((peak / modeCfg.targetDeg) * 100)))
+      : Math.max(0, Math.min(100, Math.round(((170 - peak) / Math.max(10, 170 - modeCfg.targetDeg)) * 100)));
+    barEl.style.width = pct + "%";
+
+    var comp = (reg === "shoulder" || reg === "hip") ? detectTrunkCompensation(lm) : "";
+    if (comp) {
+      badgeEl.textContent = "Compensation";
+      badgeEl.className = "pt-re-tag warn";
+      alertEl.textContent = comp + " — keep torso upright for a clean ROM read.";
+    } else if (symDiff >= 15) {
+      badgeEl.textContent = "Asymmetry " + symDiff + "°";
+      badgeEl.className = "pt-re-tag warn";
+      alertEl.textContent = "Left/right difference is above 15°; compare sides carefully.";
+    } else {
+      badgeEl.textContent = pct + "% Target";
+      badgeEl.className = "pt-re-tag";
+      alertEl.textContent = "Tracking " + modeCfg.name + " smoothly.";
+    }
+  }, 120);
 })();
