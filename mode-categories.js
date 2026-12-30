@@ -1,6 +1,7 @@
-// mode-categories.js - Unified Switcher for Exercise, Isometric Exercise & Regional Exercise
+// mode-categories.js - Unified Dropdown Switcher for Exercise, Isometric Exercise & Regional Exercise
 (function () {
   var HISTORY_KEY = "physiotrack:sessions";
+  var MODE_KEY = "physiotrack:training_category";
 
   var ISOMETRIC_EXERCISES = [
     { name: "Isometric Quad Set Hold", holdSec: 15, cue: "Tighten the front thigh muscle and press the back of your knee gently toward the floor/bed without holding your breath." },
@@ -22,9 +23,7 @@
   var css = document.createElement("style");
   css.textContent =
     ".pt-mc-bar{margin-bottom:12px}" +
-    ".pt-mc-pills{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:6px}" +
-    ".pt-mc-pill{min-height:40px;border-radius:10px;border:1px solid var(--line);background:var(--navy);color:var(--text);font-weight:700;font-size:.82rem;cursor:pointer;padding:6px 8px;transition:all .15s ease}" +
-    ".pt-mc-pill.active{background:var(--teal);color:#041318;border-color:var(--teal)}" +
+    ".pt-mc-select{width:100%;min-height:48px;border-radius:12px;border:1px solid var(--line);background:var(--navy);color:var(--text);font-size:1rem;font-weight:700;padding:0 12px;margin-top:4px;cursor:pointer}" +
     ".pt-mc-panel{margin-top:12px;background:var(--navy);border:1px solid var(--line);border-radius:12px;padding:12px;display:none}" +
     ".pt-mc-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:8px}" +
     ".pt-mc-box{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:9px;text-align:center}" +
@@ -33,17 +32,19 @@
     ".pt-mc-controls{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:center}" +
     ".pt-mc-controls select{flex:1;min-width:180px;min-height:40px;padding:0 10px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--text)}" +
     ".pt-mc-controls button{min-height:40px;padding:0 14px;font-size:.84rem}" +
-    "@media(max-width:480px){.pt-mc-pills,.pt-mc-grid{grid-template-columns:1fr}}";
+    "@media(max-width:480px){.pt-mc-grid{grid-template-columns:1fr}}";
   document.head.appendChild(css);
 
   var modeBar = document.createElement("div");
   modeBar.className = "pt-mc-bar";
   modeBar.innerHTML =
-    '<label style="display:block;font-size:.8rem;color:var(--muted);font-weight:600">Training Category</label>' +
-    '<div class="pt-mc-pills" role="tablist" aria-label="Training Category">' +
-      '<button type="button" class="pt-mc-pill active" data-mode="exercise">Exercise</button>' +
-      '<button type="button" class="pt-mc-pill" data-mode="isometric">Isometric Exercise</button>' +
-      '<button type="button" class="pt-mc-pill" data-mode="regional">Regional Exercise</button>' +
+    '<div id="ptMcDropdownWrap">' +
+      '<label for="trainingCategory" style="display:block;font-size:.86rem;color:var(--muted);font-weight:600">Training Category</label>' +
+      '<select id="trainingCategory" class="pt-mc-select" aria-label="Training Category">' +
+        '<option value="exercise">Exercise</option>' +
+        '<option value="isometric">Isometric Exercise</option>' +
+        '<option value="regional">Regional Exercise</option>' +
+      '</select>' +
     '</div>' +
 
     // Isometric Exercise Sub-Panel
@@ -85,14 +86,43 @@
     '</div>';
 
   var standardGridRow = null;
+  var activeMode = "exercise";
+  var isoPanel = modeBar.querySelector("#ptIsoPanel");
+  var regPanel = modeBar.querySelector("#ptRegPanel");
+  var modeSelect = null;
+
+  function setMode(mode) {
+    if (mode !== "exercise" && mode !== "isometric" && mode !== "regional") {
+      mode = "exercise";
+    }
+    activeMode = mode;
+
+    if (modeSelect && modeSelect.value !== mode) {
+      modeSelect.value = mode;
+    }
+
+    if (standardGridRow) {
+      standardGridRow.style.display = mode === "exercise" ? "" : "none";
+    }
+    isoPanel.style.display = mode === "isometric" ? "block" : "none";
+    regPanel.style.display = mode === "regional" ? "block" : "none";
+
+    try { localStorage.setItem(MODE_KEY, mode); } catch (e) {}
+    window.PT_trainingCategory = mode;
+    window.dispatchEvent(new CustomEvent("physiotrack:mode_change", {
+      detail: { mode: mode }
+    }));
+  }
 
   function mountModeBar() {
     if (modeBar.parentNode) return true;
+
     // Locate the card containing Category & Exercise dropdowns
     var selects = Array.from(document.querySelectorAll("select"));
     var catSelect = selects.find(function (s) {
+      if (s.id === "trainingCategory") return false;
       var prev = s.previousElementSibling;
-      return (prev && /category/i.test(prev.textContent || "")) || /cat/i.test(s.id || "");
+      return (prev && /category/i.test(prev.textContent || "")) || s.id === "category";
     });
     if (!catSelect) return false;
 
@@ -100,7 +130,34 @@
     if (!card) return false;
 
     standardGridRow = catSelect.closest(".grid, .row") || catSelect.parentElement.parentElement;
-    card.insertBefore(modeBar, standardGridRow);
+
+    // If index.html already has a #trainingCategory select, reuse it and hide our duplicate dropdown
+    var existingSelect = document.getElementById("trainingCategory");
+    if (existingSelect && !modeBar.contains(existingSelect)) {
+      modeSelect = existingSelect;
+      var ownWrap = modeBar.querySelector("#ptMcDropdownWrap");
+      if (ownWrap) ownWrap.style.display = "none";
+      card.insertBefore(modeBar, standardGridRow.nextSibling);
+    } else {
+      modeSelect = modeBar.querySelector("#trainingCategory");
+      card.insertBefore(modeBar, standardGridRow);
+    }
+
+    modeSelect.addEventListener("change", function () {
+      setMode(this.value);
+    });
+
+    try {
+      var savedMode = localStorage.getItem(MODE_KEY);
+      if (savedMode && modeSelect.querySelector('option[value="' + savedMode + '"]')) {
+        setMode(savedMode);
+      } else {
+        setMode(modeSelect.value || "exercise");
+      }
+    } catch (e) {
+      setMode(modeSelect.value || "exercise");
+    }
+
     return true;
   }
 
@@ -110,29 +167,6 @@
     });
     obs.observe(document.body, { childList: true, subtree: true });
   }
-
-  var activeMode = "exercise";
-  var isoPanel = modeBar.querySelector("#ptIsoPanel");
-  var regPanel = modeBar.querySelector("#ptRegPanel");
-
-  function setMode(mode) {
-    activeMode = mode;
-    modeBar.querySelectorAll(".pt-mc-pill").forEach(function (btn) {
-      btn.classList.toggle("active", btn.getAttribute("data-mode") === mode);
-    });
-
-    if (standardGridRow) {
-      standardGridRow.style.display = mode === "exercise" ? "" : "none";
-    }
-    isoPanel.style.display = mode === "isometric" ? "block" : "none";
-    regPanel.style.display = mode === "regional" ? "block" : "none";
-  }
-
-  modeBar.querySelectorAll(".pt-mc-pill").forEach(function (btn) {
-    btn.addEventListener("click", function () {
-      setMode(btn.getAttribute("data-mode"));
-    });
-  });
 
   // --- Isometric Exercise Logic ---
   var isoSelect = modeBar.querySelector("#ptIsoSelect");
